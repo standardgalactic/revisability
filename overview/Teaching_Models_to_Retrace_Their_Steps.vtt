@@ -1,0 +1,4475 @@
+WEBVTT
+
+00:00.000 --> 00:06.880
+Welcome to the deep dive. Have you ever corrected an AI, watched it politely, apologize, and then,
+
+00:06.960 --> 00:10.620
+I mean, watched it make the exact same mistake literally five minutes later?
+
+00:10.760 --> 00:12.500
+Oh, yeah. All the time.
+
+00:12.680 --> 00:15.460
+Like, you tell it, no, my dog's name is Buster, not Bingo.
+
+00:16.040 --> 00:19.300
+And it says, I apologize for the error. Buster is a great name.
+
+00:19.740 --> 00:23.760
+Exactly. And then you ask it to write a story about your dog, and it starts with,
+
+00:24.040 --> 00:26.000
+one day, Bingo was running through the park.
+
+00:26.140 --> 00:27.460
+Yep. It's infuriating.
+
+00:27.460 --> 00:32.480
+It really is. It's this frustrating, universally relatable modern problem.
+
+00:33.000 --> 00:39.080
+We all know current LLMs are essentially, you know, massive, autoregressive engines doing next token prediction.
+
+00:39.300 --> 00:41.480
+Right. It's just statistical guessing based on weights.
+
+00:41.660 --> 00:47.540
+Yeah. But this gives them a massive blind spot. They have zero ability to understand, like, why they know something.
+
+00:47.980 --> 00:51.100
+When a fact changes, they fundamentally don't know what to unlearn.
+
+00:51.480 --> 00:55.160
+Well, it comes down to a structural limitation, really, in how these models are trained.
+
+00:55.260 --> 00:55.560
+Right.
+
+00:55.560 --> 01:00.740
+We are asking these statistical systems to dynamically revise their embedded beliefs.
+
+01:01.460 --> 01:05.400
+But the underlying architecture just doesn't support belief revision.
+
+01:05.620 --> 01:07.080
+Right. Because they just process and move on.
+
+01:07.200 --> 01:10.940
+Exactly. They process data, update their weights, and move on.
+
+01:11.160 --> 01:12.480
+They don't keep their receipts.
+
+01:12.640 --> 01:13.400
+Right. No receipts.
+
+01:13.400 --> 01:23.180
+So if you want an AI to change its mind reliably, you need a mechanism that explicitly tracks the provenance of its knowledge, which, you know, standard transformers just don't have.
+
+01:23.180 --> 01:25.100
+And that sets up our mission for today.
+
+01:25.220 --> 01:30.680
+We are diving into a really dense, groundbreaking December 2026 paper by Flyxion.
+
+01:31.340 --> 01:35.900
+Titled Learning and Repair, a Training Paradigm for Revisable Language Models.
+
+01:36.100 --> 01:36.680
+That's the one.
+
+01:37.020 --> 01:40.620
+And the core premise here is that the stubbornness isn't a bug.
+
+01:40.700 --> 01:43.980
+It is built into the math of how modern AI learns.
+
+01:43.980 --> 01:45.640
+Yeah. It's a feature, unfortunately.
+
+01:46.080 --> 01:49.160
+Right. So Flyxion proposes a radical redesign.
+
+01:49.720 --> 01:59.620
+An AI that actually keeps its receipts, separates its conclusions from its justifications, and can, like, surgically repair its own beliefs without retraining from scratch.
+
+01:59.680 --> 02:00.220
+Which is huge.
+
+02:00.400 --> 02:00.820
+Huge.
+
+02:00.820 --> 02:02.240
+Okay. Let's unpack this.
+
+02:02.600 --> 02:07.800
+To really grasp the solution, I think we have to isolate the mechanical flaw in how current AI remembers things.
+
+02:08.340 --> 02:14.020
+Yeah. And to do that, we have to look at what the paper formally defines as the standard autoregressive model.
+
+02:14.120 --> 02:14.380
+Okay.
+
+02:14.840 --> 02:18.720
+This is the foundation of almost all the language models you interact with today.
+
+02:19.340 --> 02:23.360
+In the text, they define this mathematically with equation 1.1.
+
+02:23.740 --> 02:26.420
+I remember looking at that equation and thinking, okay, this is dense.
+
+02:26.900 --> 02:27.500
+It is.
+
+02:27.500 --> 02:38.820
+But in simple terms, the equation just dictates that the model learns by taking a sequence of tokens, words, or parts of words, and calculating the probability distribution of the very next token.
+
+02:39.300 --> 02:40.620
+Next token prediction.
+
+02:41.140 --> 02:42.800
+Exactly. Next token prediction.
+
+02:43.520 --> 02:52.420
+Through gradient descent, it reads billions of documents and absorbs all those statistical relationships into a massive tangled web of shared weights.
+
+02:53.180 --> 02:54.980
+Or parameters, as they're called.
+
+02:54.980 --> 03:05.100
+Right. So if it reads the internet, it learns that the token, Paris, has like a highly probable mathematical relationship with the sequence the capital of France is.
+
+03:05.520 --> 03:06.220
+Spot on.
+
+03:06.540 --> 03:10.720
+But the issue isn't the guessing itself, is it? The issue is where that guess is stored.
+
+03:11.220 --> 03:13.440
+Yeah, that maps to the core problem perfectly.
+
+03:14.300 --> 03:20.400
+Once a fact is absorbed into those shared weights through backpropagation, it has no discrete address.
+
+03:20.620 --> 03:21.200
+No address.
+
+03:21.200 --> 03:27.420
+None. There is no specific sector of the neural network where the fact Paris is the capital of France lives.
+
+03:28.200 --> 03:30.440
+The representation is totally distributed.
+
+03:30.600 --> 03:31.600
+It's just smeared everywhere?
+
+03:32.120 --> 03:34.760
+Smeared across the entire parameter space.
+
+03:34.760 --> 03:47.920
+So, if a piece of training data was factually incorrect, or if a fact simply changes, like say a CEO steps down, tweaking the AI later to fix that one specific answer is incredibly difficult.
+
+03:48.160 --> 03:51.560
+Because you can't just point to the CEO fact box and change it.
+
+03:51.720 --> 03:52.100
+Exactly.
+
+03:52.700 --> 04:01.500
+You might use reinforcement learning to patch the immediate response, but that leaves all the logical consequences of that wrong fact completely intact downstream.
+
+04:01.500 --> 04:09.940
+Or conversely, if you push too hard to fix the one wrong fact by forcing a weight update, you suffer from catastrophic forgetting.
+
+04:10.180 --> 04:11.560
+Yes, that's the other side of the coin.
+
+04:11.700 --> 04:21.400
+Because the weights are shared, changing the parameter that dictates the CEO of a company might accidentally, like, break the AI's ability to conjugate verbs in French.
+
+04:21.400 --> 04:31.060
+Precisely. The parameters are hopelessly entangled by design. I mean, that's what allows them to generalize so well. But it's totally fatal for precise editing.
+
+04:31.500 --> 04:33.480
+I tend to think of it like a baked cake.
+
+04:33.600 --> 04:34.820
+Oh, that's a good analogy.
+
+04:35.360 --> 04:45.260
+Current AI architecture is a fully baked parametric cake. If you suddenly realize the flour you used in the recipe was rancid, you can't just reach into a baked cake and pull the flour out.
+
+04:45.340 --> 04:46.560
+No, you definitely can't.
+
+04:46.560 --> 04:52.340
+The flour is baked into the eggs, the sugar, the structure itself. You'd have to throw the whole cake away and bake a new one.
+
+04:52.480 --> 04:53.880
+Which is incredibly expensive.
+
+04:54.440 --> 05:04.120
+Right. That's why retraining these massive frontier models costs tens of millions of dollars every time they need a substantial knowledge update. You just can't unlearn the bad flour.
+
+05:04.120 --> 05:12.740
+You cannot unbake the parametric cake. And because of that, Flyxion argues, we need to move away from relying on the cake for everything.
+
+05:13.460 --> 05:14.740
+Okay. So what's the alternative?
+
+05:14.740 --> 05:27.760
+They propose a totally different architecture. Instead of baking all knowledge into one monolithic parametric lump, they suggest knowledge must sit in three distinct interacting places.
+
+05:28.180 --> 05:29.520
+Three places. Got it.
+
+05:29.900 --> 05:41.220
+The first place is still the parameters. This is the cake. It's fast to query. It generalizes beautifully. It gives the AI its conversational fluency and, you know, intuitive leap capabilities.
+
+05:41.580 --> 05:42.280
+But no address.
+
+05:42.280 --> 05:47.680
+Right. As we established, it has no address and cannot be trusted as an absolute source of truth.
+
+05:48.340 --> 05:57.220
+Okay. So the parameters are sort of the intuitive, fast-talking part of the brain. They handle the linguistic heavy lifting. What takes over the actual fact storage?
+
+05:57.960 --> 06:02.720
+The second place is documents. This is retrieved text that explicitly has an address.
+
+06:03.080 --> 06:04.400
+Like an actual file.
+
+06:04.400 --> 06:13.860
+Exactly. If the AI reads a news article about a company merger, it saves that literal article in a documentary memory store. You can point to it.
+
+06:13.980 --> 06:14.860
+And you can delete it.
+
+06:15.200 --> 06:23.380
+Yes. You can delete the article later if you find out it was, say, fake news. But there is a severe computational limitation if you only use documents.
+
+06:23.780 --> 06:24.400
+Which is what?
+
+06:24.400 --> 06:29.960
+The inference, the logical conclusion the AI draws from reading the document, isn't saved anywhere.
+
+06:30.400 --> 06:31.000
+Oh, I see.
+
+06:31.700 --> 06:42.300
+If you ask a system that only relies on document retrieval a complex question, it has to pull the documents, re-read them, and re-derive the logical conclusion from scratch every single time.
+
+06:42.300 --> 06:47.760
+Which is how a lot of current retrieval augmented generation, or RAG, systems work, right?
+
+06:48.060 --> 06:48.940
+Yes. Exactly.
+
+06:49.560 --> 06:56.560
+And the latency is just terrible. You're constantly asking the AI to basically read a novel just to answer a yes or no question.
+
+06:56.720 --> 07:04.380
+That's a great real-world parallel. RAG systems suffer from massive computational overhead at inference time because they don't cache their logic.
+
+07:05.000 --> 07:06.920
+Okay. So that brings us to the third place.
+
+07:06.920 --> 07:11.800
+Yes. Which is the primary invention detailed in this paper, the justification store.
+
+07:12.460 --> 07:13.660
+The justification store.
+
+07:13.980 --> 07:21.420
+This is a dedicated structural memory that records exactly what conclusion was drawn from a document, and crucially, why it was drawn.
+
+07:21.600 --> 07:22.980
+Okay. Paint a picture for me here.
+
+07:23.540 --> 07:33.080
+Imagine a sprawling detective's corkboard. You know the visual, covered in photographs, newspaper clippings, and a tangled web of red string connecting everything together.
+
+07:33.240 --> 07:35.640
+Oh, yeah. The classic conspiracy board.
+
+07:35.640 --> 07:41.300
+The justification store operates exactly like that board, but mathematically formalized.
+
+07:41.800 --> 07:49.160
+Every photograph or clipping is a premise, and every red string is a specific logical rule connecting that premise to a conclusion.
+
+07:49.660 --> 07:50.700
+Okay. I follow.
+
+07:51.240 --> 08:03.840
+If you suddenly discover that a witness lied, say a document is retracted, you can walk up to the board, take down their photograph, and instantly see exactly which red strings lose their tension and fall down with it.
+
+08:03.840 --> 08:07.100
+Oh, wow. So you don't have to throw away the whole board.
+
+08:07.280 --> 08:15.060
+Exactly. You just remove the specific downstream conclusions that relied mathematically on that specific retracted photograph.
+
+08:15.060 --> 08:25.780
+Isolating the damage makes sense in theory, but in practice, how do these three systems, the parametric cake, the documentary archive, and the logic board, actually interface?
+
+08:26.280 --> 08:27.540
+It's a tricky balance.
+
+08:27.960 --> 08:36.000
+Right, because if the fast-talking parameters spit out one answer, but the detective's board dictates another, how does the system resolve that collision?
+
+08:36.000 --> 08:45.420
+This represents a massive philosophical shift in AI architecture. It's moving from statistical approximation to explicit truth maintenance.
+
+08:45.660 --> 08:46.380
+Truth maintenance.
+
+08:46.560 --> 08:56.380
+Yeah. The paper establishes a rigorous, unyielding hierarchy of authority. The documents are authoritative solely on what was said in the world.
+
+08:56.760 --> 08:57.060
+Okay.
+
+08:57.060 --> 09:08.240
+The justification store is authoritative on what logically follows from what was said. And the parameters, they are authoritative on absolutely nothing.
+
+09:08.980 --> 09:17.300
+Wow. That is a staggering demotion for neural networks. Right now, the parameter weights are like the absolute kings of the AI world.
+
+09:17.500 --> 09:18.020
+They really are.
+
+09:18.020 --> 09:25.320
+And this paper is essentially telling the neural net, hey, you have a great vocabulary, but you report to the logic department now.
+
+09:25.700 --> 09:30.880
+It is a demotion, but if you want enterprise-grade reliability, it's a completely necessary one.
+
+09:31.380 --> 09:34.100
+The parameters are relegated to being tools.
+
+09:34.800 --> 09:35.440
+Just tools.
+
+09:35.800 --> 09:40.260
+They are utilized as semantic parsers to read the documents and convert them into logic.
+
+09:40.260 --> 09:48.040
+And they are used to heuristically suggest which logical operations to apply on the detective's board to find an answer.
+
+09:48.440 --> 09:49.580
+But they don't get the final say.
+
+09:49.940 --> 09:50.120
+Never.
+
+09:50.680 --> 09:59.320
+If a parameter-generated answer ever contradicts the explicit state of the justification store, the paper dictates that the parameter is objectively wrong.
+
+09:59.840 --> 10:01.220
+So the hallucination is caught.
+
+10:01.480 --> 10:06.180
+Yes. Caught and treated as an error to be managed, not a truth to be outputted.
+
+10:06.180 --> 10:12.780
+Okay, let me push back on the architecture of the store, though, because graph databases and knowledge graphs aren't exactly new.
+
+10:13.060 --> 10:13.820
+True. They've been around.
+
+10:14.000 --> 10:20.100
+We've tried symbolic AI and expert systems in the past, and they usually just collapse under the sheer complexity of the real world.
+
+10:20.200 --> 10:21.240
+They do tend to get overwhelmed.
+
+10:21.480 --> 10:24.520
+Right, because you have millions of facts all interacting, all updating.
+
+10:25.160 --> 10:32.780
+How does the AI actually organize these red strings without getting trapped in endless logical loops or, you know, computational bottlenecks?
+
+10:32.780 --> 10:35.640
+That is the exact hurdle Flyxion addresses next.
+
+10:36.180 --> 10:39.160
+By defining the strict anatomy of a justified belief.
+
+10:39.840 --> 10:42.140
+It's not just a messy graph. It's highly structured.
+
+10:42.340 --> 10:43.000
+Structured how?
+
+10:43.200 --> 10:46.460
+In this paradigm, knowledge begins with a proposition.
+
+10:47.340 --> 10:49.400
+A proposition isn't just a raw fact.
+
+10:49.400 --> 10:54.900
+It contains specific content, a defined scope, and a precise time of applicability.
+
+10:55.740 --> 10:58.280
+But a proposition never floats in a void.
+
+10:59.100 --> 11:04.100
+To exist in the justification store, it must be permanently attached to an evidential record.
+
+11:04.100 --> 11:08.020
+Break down the evidential record for me. What kind of data is it actually holding?
+
+11:08.220 --> 11:10.560
+It logs the complete lineage of the proposition.
+
+11:11.140 --> 11:14.880
+Who asserted it? Where is the source document located in the documentary memory?
+
+11:15.280 --> 11:17.500
+And what is the warrant for the belief?
+
+11:17.800 --> 11:18.300
+The warrant?
+
+11:18.300 --> 11:23.740
+Yeah. Like, was it a direct observation? Was it a logical derivation from two other facts?
+
+11:24.320 --> 11:25.680
+Or was it a direct quotation?
+
+11:26.580 --> 11:28.760
+The evidential record is the receipt.
+
+11:29.080 --> 11:31.440
+So it's not just storing, you know, the sky is blue.
+
+11:31.680 --> 11:32.440
+No, not at all.
+
+11:32.520 --> 11:43.380
+It's storing, like, the sky is blue, applicable to Earth during daytime, asserted by document A, authored by meteorologist B, via direct observation.
+
+11:43.380 --> 11:54.260
+Exactly. That level of detail. And because every single node in the graph carries this exhaustive receipt, the system achieves a mathematical property the authors call locality of repair.
+
+11:54.620 --> 11:56.000
+Locality of repair.
+
+11:56.160 --> 11:56.880
+That sounds important.
+
+11:57.060 --> 11:57.500
+It is.
+
+11:57.780 --> 12:06.480
+It is the secret to why the system doesn't collapse under its own weight. Locality of repair mathematically bounds the consequences of a systemic change.
+
+12:06.920 --> 12:11.140
+Bounding the consequences, meaning it doesn't have to rethink everything.
+
+12:11.420 --> 12:11.720
+Right.
+
+12:11.720 --> 12:20.320
+If a foundational premise is altered or withdrawn, the AI doesn't have to recalculate its entire worldview. It doesn't trace the whole graph.
+
+12:20.680 --> 12:22.580
+It just traces the red string.
+
+12:22.820 --> 12:30.020
+Exactly. It executes a directed graph traversal. It only computes the direct descendants of that specific premise.
+
+12:30.520 --> 12:32.920
+So if fact A changes...
+
+12:32.920 --> 12:39.600
+And fact A only connects to facts B and C, the system only re-evaluates B and C, and whatever they touch.
+
+12:39.600 --> 12:47.700
+So the computational complexity is limited solely to the affected subgraph rather than, you know, the entire parameter space of the model.
+
+12:48.100 --> 12:48.640
+You've got it.
+
+12:48.980 --> 12:53.160
+Okay. I follow the computational efficiency there. But what about logical fragility?
+
+12:53.640 --> 12:54.040
+What do you mean?
+
+12:54.040 --> 12:59.120
+Well, classical logic is notoriously brittle. We're talking about the principle of explosion, right?
+
+12:59.500 --> 12:59.760
+Yes.
+
+13:00.100 --> 13:01.120
+The principle of explosion.
+
+13:01.860 --> 13:09.560
+In standard classical logic, if you introduce a single contradiction like asserting A is true and A is also false, the math just melts down.
+
+13:09.680 --> 13:09.900
+It does.
+
+13:10.240 --> 13:10.900
+Everything breaks.
+
+13:11.120 --> 13:11.600
+Everything breaks.
+
+13:11.840 --> 13:14.280
+You can suddenly prove that one equals two.
+
+13:14.280 --> 13:22.820
+So if this AI is reading the messy, contradictory real world, how does it survive contradictions without just exploding?
+
+13:23.460 --> 13:28.760
+The principle of explosion is exactly why early symbolic AI failed in open world environments.
+
+13:29.080 --> 13:29.220
+Right.
+
+13:29.720 --> 13:34.080
+Flyxion bypasses this through a framework they call inconsistency without explosion.
+
+13:34.420 --> 13:35.780
+Catchy. How does it work?
+
+13:35.780 --> 13:42.580
+When the system detects two facts that contradict each other, it doesn't try to force a resolution, nor does it crash.
+
+13:43.260 --> 13:44.560
+It just accepts it.
+
+13:45.080 --> 13:49.920
+Instead, it instantly halts the assumption that either conflicting premise is absolutely true.
+
+13:50.220 --> 13:53.940
+It tags the downstream conclusion with a disputed status.
+
+13:54.500 --> 13:56.740
+And most importantly, it identifies the culprits.
+
+13:57.300 --> 14:01.900
+The culprits being the specific documents or rules that caused the crash in the first place.
+
+14:02.240 --> 14:02.700
+Precisely.
+
+14:02.960 --> 14:05.420
+The minimal set of premises causing the conflict.
+
+14:06.400 --> 14:11.480
+The text actually provides a highly detailed construction site scenario to illustrate this mechanism.
+
+14:11.880 --> 14:13.020
+Oh, let's map that out.
+
+14:13.580 --> 14:14.600
+That sounds helpful.
+
+14:15.400 --> 14:15.620
+Okay.
+
+14:15.700 --> 14:18.220
+Imagine the AI is managing a building project.
+
+14:18.780 --> 14:23.320
+It ingests a work order document stating that a window was installed on May 3rd.
+
+14:23.780 --> 14:24.480
+Simple enough.
+
+14:25.040 --> 14:25.860
+Window on the 3rd.
+
+14:25.860 --> 14:30.860
+Later processes an inspection note stating the site inspection occurred on May 10th.
+
+14:30.860 --> 14:31.340
+Okay.
+
+14:31.880 --> 14:32.900
+Inspection on the 10th.
+
+14:32.900 --> 14:38.300
+Concurrently, the AI's justification store holds a hard-coded site rule.
+
+14:39.000 --> 14:41.360
+Trim is fitted only after inspection.
+
+14:41.360 --> 14:45.640
+So, logically, the AI derives that the trim must be fitted after May 10th.
+
+14:45.880 --> 14:46.200
+Yes.
+
+14:46.820 --> 14:48.020
+That string is pulled taut.
+
+14:48.620 --> 14:52.140
+But then, an accounting invoice is uploaded into the system.
+
+14:52.420 --> 14:52.800
+Uh-oh.
+
+14:53.240 --> 14:54.420
+I see where this is going.
+
+14:54.420 --> 14:59.260
+The invoice explicitly states that the trim was fitted on May 8th.
+
+14:59.440 --> 14:59.720
+Ugh.
+
+15:00.120 --> 15:00.780
+We have a collision.
+
+15:01.080 --> 15:01.400
+We do.
+
+15:01.640 --> 15:07.000
+The invoice says the 8th, but the site rule dictates it couldn't possibly happen until after the inspection on the 10th.
+
+15:07.060 --> 15:07.280
+Right.
+
+15:07.280 --> 15:11.040
+And a classical logic system throws a fatal error right here.
+
+15:11.540 --> 15:13.380
+But under inconsistency without explosion.
+
+15:14.180 --> 15:17.740
+The AI calmly isolates the exact minimal supports of the conflict.
+
+15:18.480 --> 15:26.220
+It traces the red strings backward from the contradiction and realizes the collision is born from the interaction of four distinct culprits.
+
+15:26.740 --> 15:27.480
+Which are?
+
+15:27.480 --> 15:31.560
+The work order, the inspection note, the site rule, and the invoice.
+
+15:32.080 --> 15:34.960
+But wait, how does the AI resolve the truth?
+
+15:35.340 --> 15:38.700
+Like, did a contractor fit the trim early and violate the site rule?
+
+15:38.920 --> 15:41.740
+Or did the accounting department just typo the invoice?
+
+15:42.300 --> 15:44.140
+The AI doesn't have eyes on the site.
+
+15:44.360 --> 15:47.440
+That is the brilliance of the system the AI doesn't decide.
+
+15:47.620 --> 15:48.080
+It doesn't.
+
+15:48.340 --> 15:48.560
+No.
+
+15:48.820 --> 15:52.200
+It actively refuses to hallucinate a probabilistic guess.
+
+15:52.800 --> 15:55.620
+It impartially reports the conflict to the human user.
+
+15:55.860 --> 15:56.400
+Oh, wow.
+
+15:56.400 --> 16:01.800
+It basically generates an alert saying, user, the trim installation date is currently disputed.
+
+16:02.300 --> 16:06.880
+The culprits generating this dispute are site rule 42 and invoice 889.
+
+16:07.480 --> 16:12.100
+I cannot proceed with downstream logic until you instruct me on which source to distrust.
+
+16:12.460 --> 16:14.780
+So it pushes the ambiguity to the surface.
+
+16:14.780 --> 16:21.360
+Instead of, like, burying it in a weighted average, it shows you the receipts and basically demands a human judgment call.
+
+16:21.520 --> 16:21.740
+Yes.
+
+16:21.740 --> 16:30.320
+And let's say you, the human project manager, call the accountant and discover the invoice date of May 8th was actually the payment date, not the physical installation date.
+
+16:30.400 --> 16:31.560
+A classic paperwork error.
+
+16:31.860 --> 16:32.200
+Exactly.
+
+16:32.700 --> 16:35.780
+You go into the AI's interface and withdraw the invoice premise.
+
+16:36.180 --> 16:37.620
+You just pull the string.
+
+16:37.620 --> 16:41.220
+The instant you break that one red string, the contradiction vanishes.
+
+16:41.920 --> 16:51.240
+The disputed status drops away from the trim installation fact, and the logic board repairs itself, snapping back to relying on the inspection date to calculate the trim timeline.
+
+16:51.580 --> 16:53.640
+That is locality of repair in action.
+
+16:53.860 --> 16:56.640
+It's clean, auditable, and instantaneous.
+
+16:56.640 --> 16:58.400
+Clean in a vacuum, sure.
+
+16:58.780 --> 17:01.480
+Hard facts like invoices and inspection dates are binary.
+
+17:02.160 --> 17:04.940
+But the real world is rarely that structured, right?
+
+17:05.260 --> 17:05.860
+It's true.
+
+17:05.980 --> 17:07.480
+The real world is very messy.
+
+17:07.860 --> 17:12.680
+It's full of heuristics, rules of thumb, things that are, you know, usually true until you look closer.
+
+17:13.360 --> 17:22.420
+How does a rigid logic engine parse casual, unstructured human messiness without just breaking down into millions of tedious micro rules?
+
+17:22.420 --> 17:30.460
+That is the next major hurdle the paper tackles, addressing the nuance of reality through defaults, exceptions, and the flow of time.
+
+17:30.960 --> 17:32.720
+Okay, let's take rules of thumb first.
+
+17:33.480 --> 17:39.420
+The system utilizes a concept known in non-monotonic logic as stratified defaults.
+
+17:40.900 --> 17:41.420
+Stratified defaults.
+
+17:42.220 --> 17:42.400
+Right.
+
+17:42.940 --> 17:44.460
+Okay, walk me through the mechanics of that.
+
+17:44.900 --> 17:47.240
+Let's use a classic AI logic problem.
+
+17:47.860 --> 17:50.300
+A general rule of thumb, birds fly.
+
+17:50.300 --> 17:54.520
+But an exception, penguins are birds, but they do not fly.
+
+17:54.800 --> 17:54.900
+Right.
+
+17:55.620 --> 17:59.600
+And a further exception, a penguin strapped to a jetpack flies.
+
+17:59.960 --> 18:01.960
+A very common occurrence, obviously.
+
+18:02.380 --> 18:02.740
+Obviously.
+
+18:03.400 --> 18:06.940
+But if you feed these rules to a naive logic system, it gets trapped.
+
+18:07.240 --> 18:07.640
+How so?
+
+18:07.980 --> 18:09.300
+You introduce a penguin.
+
+18:09.840 --> 18:12.620
+The system says, it's a bird, so it flies.
+
+18:12.880 --> 18:15.120
+But it's a penguin, so it doesn't fly.
+
+18:15.760 --> 18:17.000
+Contradiction, explosion.
+
+18:17.740 --> 18:18.600
+Ah, right.
+
+18:18.600 --> 18:20.060
+It freezes.
+
+18:20.300 --> 18:25.440
+To solve this, Flyxion's architecture builds logic level by level, or in strata.
+
+18:25.980 --> 18:28.500
+So it ranks the importance of the rules.
+
+18:29.460 --> 18:32.660
+It ranks them by specificity, which prevents circular reasoning.
+
+18:33.400 --> 18:34.860
+Level 1 is the broadest stratum.
+
+18:35.440 --> 18:35.940
+Birds fly.
+
+18:36.640 --> 18:37.940
+Level 2 is more specific.
+
+18:38.660 --> 18:39.800
+Penguins don't fly.
+
+18:40.200 --> 18:41.920
+And level 3 is hyper-specific.
+
+18:42.500 --> 18:43.660
+Jetpack penguins fly.
+
+18:44.060 --> 18:44.520
+Exactly.
+
+18:44.900 --> 18:45.300
+Exactly.
+
+18:45.300 --> 18:49.740
+When the AI is asked to evaluate a subject, it evaluates the strata sequentially.
+
+18:50.240 --> 18:55.980
+If you input, here is a bird, it evaluates level 1, asserts it flies, and stops.
+
+18:56.240 --> 18:57.860
+It doesn't even look at the others.
+
+18:58.100 --> 18:58.480
+Right.
+
+18:58.980 --> 19:04.200
+If you input, here is a bird, it is a penguin, the AI drops down to level 2.
+
+19:04.200 --> 19:09.640
+The rules at lower strata mathematically override the rules at higher strata.
+
+19:09.640 --> 19:12.140
+It revokes the flying status.
+
+19:12.980 --> 19:14.640
+So it's a hierarchy of specificity.
+
+19:15.020 --> 19:18.960
+The more granular the data, the more power it has to override the general heuristic.
+
+19:19.380 --> 19:20.040
+You got it.
+
+19:20.320 --> 19:21.960
+That makes sense for static rules.
+
+19:22.500 --> 19:23.360
+But what about time?
+
+19:23.920 --> 19:28.980
+Time changes the truth value of facts constantly, even if no new rules are introduced.
+
+19:28.980 --> 19:33.580
+Time is perhaps the messiest variable of all in knowledge representation.
+
+19:34.300 --> 19:39.220
+To handle temporal shifts, the paper utilizes the concept of fluents and persistence.
+
+19:40.120 --> 19:40.640
+Fluents.
+
+19:41.180 --> 19:41.540
+Okay.
+
+19:41.940 --> 19:47.380
+In this architecture, a fluent is defined as a property of the world that persists unchanged
+
+19:47.380 --> 19:49.940
+until an event actively modifies it.
+
+19:50.360 --> 19:52.660
+Give me a tangible example of a fluent.
+
+19:53.020 --> 19:53.840
+The door being open.
+
+19:54.340 --> 19:57.680
+If you open a door at 9 a.m., the AI logs the state change.
+
+19:57.680 --> 20:00.480
+It then mathematically assumes the fluent persists.
+
+20:00.660 --> 20:05.140
+The door is open at 9 a.m., 9 a.m., 9 a.m., 9 a.m., 9 a.m., until it receives a specific
+
+20:05.140 --> 20:08.020
+evidential record stating the door was closed.
+
+20:08.380 --> 20:12.160
+So it doesn't need to re-verify the door every minute.
+
+20:12.920 --> 20:13.320
+Exactly.
+
+20:13.760 --> 20:14.900
+That'd be totally inefficient.
+
+20:15.300 --> 20:15.520
+Okay.
+
+20:15.600 --> 20:17.920
+I have an analogy to stress test this.
+
+20:18.040 --> 20:19.360
+Let's talk about losing your keys.
+
+20:19.620 --> 20:19.900
+Okay.
+
+20:19.980 --> 20:20.460
+Let's hear it.
+
+20:20.740 --> 20:25.800
+If I leave my keys on the kitchen counter on Tuesday, they persist there in my mental
+
+20:25.800 --> 20:26.160
+model.
+
+20:26.160 --> 20:31.100
+I assume they are on the counter all day Wednesday and Thursday because I haven't observed an
+
+20:31.100 --> 20:32.400
+event that changed their state.
+
+20:33.500 --> 20:38.100
+But what if it's Friday and my roommate tells me, oh, by the way, I moved your keys to the
+
+20:38.100 --> 20:39.700
+hallway table on Tuesday afternoon.
+
+20:40.020 --> 20:42.960
+My whole mental timeline for the week just blew up.
+
+20:43.580 --> 20:49.420
+How does the AI handle retroactive state changes without having to basically recalculate every
+
+20:49.420 --> 20:51.580
+single computation it made from Tuesday to Friday?
+
+20:51.580 --> 20:57.580
+This exact scenario is why the paper introduces a vital computational shortcut called the early
+
+20:57.580 --> 20:59.260
+cutoff for repairing timelines.
+
+21:00.000 --> 21:01.240
+The early cutoff.
+
+21:01.960 --> 21:04.400
+Let's trace the AI's logic in your key scenario.
+
+21:04.920 --> 21:05.340
+It's Friday.
+
+21:06.200 --> 21:11.420
+The AI receives the new record and has to go back in its internal timeline to Tuesday afternoon
+
+21:11.420 --> 21:13.660
+to move the keys to the hallway table.
+
+21:13.660 --> 21:19.600
+The naive approach would be to then recalculate every single event that happened on Wednesday
+
+21:19.600 --> 21:22.700
+and Thursday to see if the new key location altered history.
+
+21:23.120 --> 21:26.380
+Which would be computationally ruinous for a massive database.
+
+21:26.540 --> 21:27.420
+Completely ruinous.
+
+21:27.660 --> 21:30.220
+But here is the mechanism of the early cutoff.
+
+21:31.260 --> 21:35.520
+The AI only traces the downstream dependencies of the changed fluent.
+
+21:35.520 --> 21:38.560
+How does that look in practice?
+
+21:40.000 --> 21:43.380
+Let's say the AI tracks the keys moving to the hallway table on Tuesday.
+
+21:43.880 --> 21:47.540
+Then checks Wednesday's records and finds an entry stating that on Wednesday morning
+
+21:47.540 --> 21:50.940
+you picked up your keys from the hallway table and went to work.
+
+21:51.700 --> 21:53.560
+Okay, so the timeline converges.
+
+21:53.960 --> 21:54.360
+Exactly.
+
+21:54.780 --> 21:57.440
+In the old incorrect reality, you went to work on Wednesday.
+
+21:57.780 --> 22:00.800
+In the new corrected reality, you went to work on Wednesday.
+
+22:01.200 --> 22:03.180
+So it doesn't matter where they were on Tuesday anymore.
+
+22:03.180 --> 22:08.840
+The AI mathematically recognizes that the downstream consequences of the changed fluent
+
+22:08.840 --> 22:12.320
+have converged back with the previously calculated state.
+
+22:12.800 --> 22:16.600
+The moment that convergence happens, it executes an early cutoff.
+
+22:17.220 --> 22:17.920
+It just stops.
+
+22:18.460 --> 22:20.460
+It completely halts the recalculation process.
+
+22:20.900 --> 22:22.320
+It doesn't touch Thursday at all.
+
+22:22.720 --> 22:26.460
+It bounds the repair in time, saving immense processing power.
+
+22:26.840 --> 22:28.540
+That's incredibly elegant.
+
+22:29.020 --> 22:32.520
+It realizes that historical divergence only lasted for one day.
+
+22:32.520 --> 22:34.360
+So it doesn't rewrite the whole week.
+
+22:35.220 --> 22:36.180
+Yeah, it's very efficient.
+
+22:36.800 --> 22:40.480
+But wait, this introduces a massive accountability problem.
+
+22:40.740 --> 22:41.020
+How so?
+
+22:41.320 --> 22:45.740
+If the AI thought my keys were on the counter all day Wednesday and it instructed like a
+
+22:45.740 --> 22:50.060
+robotic assistant to go to the counter to get them on Wednesday afternoon, it was acting
+
+22:50.060 --> 22:54.120
+rationally based on what it knew, even though it was factually wrong.
+
+22:54.220 --> 22:54.420
+Right.
+
+22:54.420 --> 23:00.100
+If it retroactively changes the key's location on Tuesday, does the AI just look like a hallucinating
+
+23:00.100 --> 23:02.700
+idiot when audited on Friday about its Wednesday actions?
+
+23:03.160 --> 23:04.740
+That is a critical point.
+
+23:05.340 --> 23:09.880
+If you are deploying these systems in legal, medical, or financial contexts, you absolutely
+
+23:09.880 --> 23:12.040
+cannot afford retrospective amnesia.
+
+23:12.380 --> 23:12.600
+Right.
+
+23:12.660 --> 23:14.520
+Because you need to know why it made the wrong call.
+
+23:15.200 --> 23:19.740
+Accountability requires knowing what the system knew at the exact moment it made a decision.
+
+23:19.740 --> 23:26.120
+To solve this, the Flyxion architecture maintains two completely independent, parallel timelines
+
+23:26.120 --> 23:27.760
+for every single proposition.
+
+23:28.320 --> 23:28.940
+Two timelines.
+
+23:29.620 --> 23:30.460
+What are they?
+
+23:30.800 --> 23:32.780
+Validity time and record time.
+
+23:33.120 --> 23:34.480
+Break down the distinction for me.
+
+23:34.520 --> 23:36.160
+How do the two timelines interact?
+
+23:36.980 --> 23:41.420
+Validity time represents when an event actually occurred in the objective real world.
+
+23:41.980 --> 23:45.920
+Your roommate moving the keys on Tuesday afternoon is a validity time coordinate.
+
+23:46.300 --> 23:46.620
+Okay.
+
+23:46.620 --> 23:52.760
+Record time, on the other hand, is the exact timestamp when the AI's system actually ingested
+
+23:52.760 --> 23:53.900
+the evidential record.
+
+23:54.580 --> 23:56.080
+Friday is the record time.
+
+23:56.620 --> 23:57.920
+I see the matrix forming.
+
+23:58.600 --> 24:04.760
+So if I interrogate the AI on Thursday, asking where are the keys, it checks its current state
+
+24:04.760 --> 24:05.720
+and says on the counter.
+
+24:05.940 --> 24:06.240
+Yes.
+
+24:06.780 --> 24:11.860
+But if I interrogate it on Saturday, asking where were the keys on Thursday, the answer changes
+
+24:11.860 --> 24:14.080
+depending on the timeline I'm querying.
+
+24:14.680 --> 24:15.160
+Precisely.
+
+24:15.160 --> 24:17.940
+You have to specify the axis of your query.
+
+24:18.540 --> 24:23.680
+If you ask, where were the keys on Thursday in validity time, the AI will output on the
+
+24:23.680 --> 24:28.060
+hallway table because its validity timeline has been updated with the objective truth.
+
+24:28.860 --> 24:30.740
+But if I ask it about its own knowledge.
+
+24:31.100 --> 24:31.240
+Right.
+
+24:31.300 --> 24:36.240
+If you ask, where did you believe the keys were on Thursday, it queries the record time
+
+24:36.240 --> 24:36.580
+axis.
+
+24:37.300 --> 24:41.860
+It will state, based on my record time as of Thursday, I held the justified belief they
+
+24:41.860 --> 24:42.560
+were on the counter.
+
+24:42.900 --> 24:44.300
+That is wild.
+
+24:44.300 --> 24:49.320
+It maintains a perfect, mathematically rigorous memory of its own ignorance.
+
+24:49.680 --> 24:50.180
+It really does.
+
+24:50.520 --> 24:54.900
+It can say, I was factually wrong, but I was logically justified in being wrong based on
+
+24:54.900 --> 24:58.780
+the exact evidentiary state of my parameters at that specific timestamp.
+
+24:59.240 --> 25:04.160
+That kind of auditable trail is something neural networks fundamentally cannot do right
+
+25:04.160 --> 25:04.400
+now.
+
+25:04.500 --> 25:06.120
+It is the bedrock of machine accountability.
+
+25:06.120 --> 25:11.700
+But even with perfect logic and dual timelines, the system faces an existential vulnerability.
+
+25:12.500 --> 25:13.600
+The data quality.
+
+25:14.020 --> 25:14.500
+Exactly.
+
+25:15.040 --> 25:19.420
+The logic engine is pristine, but it is entirely dependent on the quality of the unstructured
+
+25:19.420 --> 25:20.680
+text it ingests.
+
+25:21.220 --> 25:25.380
+Tracing a timeline is one thing, but what happens when the data itself is just garbage?
+
+25:25.380 --> 25:26.480
+Which happens a lot.
+
+25:26.600 --> 25:26.760
+Right.
+
+25:27.160 --> 25:32.340
+What happens when the AI reads a rumor, a coordinated disinformation campaign, or its own generated
+
+25:32.340 --> 25:33.100
+hallucinations?
+
+25:33.660 --> 25:37.740
+Because the internet isn't a curated library of absolute truths, it's the rumor mill.
+
+25:38.300 --> 25:38.780
+Very true.
+
+25:39.180 --> 25:42.200
+Standard LLMs are highly susceptible to frequency bias.
+
+25:42.600 --> 25:46.760
+If an AI reads a lone tweet that says, the moon is made of cheese, it might ignore it.
+
+25:46.760 --> 25:52.240
+But if it reads 100,000 retweets of that exact same phrase, the statistical weight of the
+
+25:52.240 --> 25:53.960
+tokens overwhelms the model.
+
+25:54.200 --> 25:54.940
+It absolutely does.
+
+25:55.300 --> 25:59.500
+It concludes, while 100,000 documents assert this, so it has high probability of being true.
+
+26:00.220 --> 26:05.080
+How does Flyxion prevent the AI from just falling for the sheer volume of a rumor?
+
+26:05.520 --> 26:09.500
+A standard autoregressive model absolutely falls for frequency, as you said.
+
+26:09.980 --> 26:14.760
+But this new paradigm introduces the crucial concept of lineage and copies.
+
+26:15.280 --> 26:16.240
+Lineage and copies.
+
+26:16.760 --> 26:24.140
+The justification store is designed to understand that 100,000 retweets do not equal 100,000
+
+26:24.140 --> 26:26.060
+independent corroborations of a fact.
+
+26:26.800 --> 26:32.360
+They are mathematically treated as dependent copies stemming from a single origin point.
+
+26:32.920 --> 26:35.340
+But how does the AI actually execute that in the wild?
+
+26:35.920 --> 26:38.520
+People on the internet don't carefully cite their sources.
+
+26:39.120 --> 26:42.080
+A rumor morphs and loses its original attribution instantly.
+
+26:42.080 --> 26:49.760
+This is where the AI utilizes its parameter-driven semantic capabilities to form dependence hypotheses.
+
+26:51.460 --> 26:57.320
+When the system ingests multiple evidential records containing identical or highly semantically
+
+26:57.320 --> 27:02.960
+similar claims, it does not blindly append them to the justification store as independent
+
+27:02.960 --> 27:04.000
+pillars of support.
+
+27:04.000 --> 27:05.960
+So it doesn't just stack them up?
+
+27:05.960 --> 27:06.560
+No.
+
+27:06.760 --> 27:12.660
+Instead, the AI generates a probabilistic hypothesis that these records are causally connected.
+
+27:13.420 --> 27:19.280
+If the semantic similarity crosses a certain threshold, the system mathematically groups them.
+
+27:19.740 --> 27:25.960
+It bundles all 100,000 instances and links them directly to the earliest detected origin record.
+
+27:25.960 --> 27:31.280
+So it builds a massive tree, tying all the dependent branches back to one root node.
+
+27:31.480 --> 27:31.760
+Yes.
+
+27:31.980 --> 27:36.580
+And the architectural power of this tree structure becomes apparent when a correction occurs.
+
+27:37.220 --> 27:37.960
+What happens then?
+
+27:38.280 --> 27:47.000
+If that original root tweet is later flagged as false or retracted, the AI simply withdraws the premise at that single origin node.
+
+27:47.680 --> 27:55.080
+Because of the locality of repair, the system doesn't have to spend compute debunking 100,000 individual records.
+
+27:55.080 --> 27:56.000
+Oh, wow.
+
+27:56.220 --> 28:03.660
+The AI severs the root, and all 100,000 dependent branches instantly lose their truth warrant in the logic graph.
+
+28:03.880 --> 28:05.960
+That is ruthless efficiency.
+
+28:06.820 --> 28:11.200
+But wait, if it severs the root, does it delete the memory of the retweets?
+
+28:11.620 --> 28:12.140
+Why would it?
+
+28:12.520 --> 28:18.900
+Because if you are analyzing a social trend, you still need to know that the rumor happened, even if the rumor itself is false.
+
+28:19.120 --> 28:21.440
+This is a vital distinction the paper makes.
+
+28:21.440 --> 28:30.500
+Ah, I see.
+
+28:30.500 --> 28:34.420
+The AI simply revokes the structural warrant that the words are true.
+
+28:34.980 --> 28:41.020
+This means the AI can seamlessly answer the question, did a rumor about the moon being cheese circulate widely?
+
+28:41.600 --> 28:46.620
+With a verified yes, while simultaneously answering, is the moon made of cheese?
+
+28:47.060 --> 28:48.420
+With a verifiable no.
+
+28:48.860 --> 28:52.020
+It disentangles the existence of the speech from the truth of the speech.
+
+28:52.160 --> 28:52.640
+Precisely.
+
+28:52.640 --> 28:57.560
+Okay, that handles human rumors, but let's look at a newer, more insidious problem.
+
+28:58.200 --> 29:01.240
+The internet is rapidly filling up with synthetic text.
+
+29:01.440 --> 29:04.500
+Articles written by AI summarizing other articles written by AI.
+
+29:04.900 --> 29:05.840
+The synthetic data loop.
+
+29:06.160 --> 29:08.540
+Yes, it creates a feedback loop of correlated errors.
+
+29:09.060 --> 29:14.540
+If this Flyxion system ingests 1,000 articles written by an older, hallucinating language model,
+
+29:14.880 --> 29:17.300
+doesn't it run into the exact same frequency bias trap?
+
+29:17.300 --> 29:21.840
+The authors address this specific modern hazard under the heading of correlated failure.
+
+29:22.520 --> 29:23.220
+Correlated failure.
+
+29:23.800 --> 29:27.420
+The system's dependence hypotheses are not just based on textual similarity.
+
+29:27.860 --> 29:29.780
+They can group sources by producer.
+
+29:30.300 --> 29:30.700
+Oh, really?
+
+29:31.060 --> 29:37.360
+If the AI, using its semantic parsers, identify structural fingerprints indicating that 1,000 different articles
+
+29:37.360 --> 29:43.360
+were all generated by the same iteration of a specific language model, say, an older version of GPT or Claude,
+
+29:43.800 --> 29:46.220
+it mathematically discounts their shared biases.
+
+29:46.220 --> 29:48.960
+So it knows they're all coming from the same flawed source?
+
+29:49.360 --> 29:51.280
+It treats the entire batch as highly correlated,
+
+29:51.760 --> 29:56.400
+essentially treating them as a single, highly fallible witness rather than 1,000 independent ones.
+
+29:56.580 --> 30:02.340
+It recognizes the common structural flaw and aggressively downgrades their collective authority in the logic graph.
+
+30:02.520 --> 30:07.720
+So it can defend itself against bad external sources, but what if the AI itself is the bad source?
+
+30:08.080 --> 30:08.560
+What do you mean?
+
+30:09.020 --> 30:10.580
+Let's talk about the ingest phase.
+
+30:10.580 --> 30:16.560
+The system relies on a parametric model, a reader, to read the raw, unstructured text
+
+30:16.560 --> 30:20.680
+and translate it into strict logical propositions for the justification store.
+
+30:20.860 --> 30:21.800
+Yes, the reader component.
+
+30:22.160 --> 30:24.620
+Humans make reading comprehension errors all the time.
+
+30:25.160 --> 30:29.000
+We misread a sentence, miss a not, and jump to the wrong conclusion.
+
+30:29.560 --> 30:32.700
+If the reader AI hallucinates during the translation phase,
+
+30:33.020 --> 30:36.540
+the logic board gets corrupted with a false premise right from the start.
+
+30:36.540 --> 30:42.680
+The paper explicitly acknowledges this bottleneck, referring to it as the problem of the fallible reader.
+
+30:43.320 --> 30:44.360
+The fallible reader.
+
+30:44.960 --> 30:49.140
+Converting nuanced human text into rigid, formal logic is incredibly difficult,
+
+30:49.420 --> 30:52.580
+and the reader component will inevitably make mistakes.
+
+30:53.360 --> 30:57.720
+The authors highlight one of the most pervasive translation errors, which they term strengthening.
+
+30:58.280 --> 30:58.780
+Strengthening.
+
+30:59.280 --> 31:02.080
+What is the technical definition of that in this context?
+
+31:02.240 --> 31:05.940
+Let's examine the specific linguistic example provided in the text.
+
+31:06.540 --> 31:10.160
+Imagine the reader processes a maintenance log that reads,
+
+31:10.700 --> 31:12.860
+no one who had checked the gauge reported a fault.
+
+31:13.560 --> 31:13.740
+Okay.
+
+31:14.700 --> 31:16.980
+No one who checked the gauge reported a fault.
+
+31:17.860 --> 31:21.420
+In standard English, that means out of the subset of people who looked at it,
+
+31:21.640 --> 31:23.140
+zero people found an issue.
+
+31:23.320 --> 31:23.520
+Correct.
+
+31:23.720 --> 31:27.440
+But a fallible reader AI struggling with the semantic nuance
+
+31:27.440 --> 31:32.420
+might process that sentence and erroneously translate it into the logical proposition,
+
+31:32.980 --> 31:35.420
+the gauge was checked and found sound.
+
+31:35.420 --> 31:37.400
+Ah, I see the divergence.
+
+31:37.940 --> 31:38.120
+Right.
+
+31:38.440 --> 31:43.140
+The original human sentence leaves open the very real possibility that nobody checked the gauge at all.
+
+31:43.440 --> 31:43.820
+Exactly.
+
+31:44.440 --> 31:47.100
+The statement, no one who checked it found a fault,
+
+31:47.440 --> 31:51.020
+is mathematically compatible with a reality where zero people checked it.
+
+31:51.520 --> 31:54.860
+But the fallible reader hallucinated an existence claim.
+
+31:55.280 --> 31:57.540
+It assumed that at least one person did check it.
+
+31:57.540 --> 32:01.600
+It turned a maybe true into an is true.
+
+32:01.760 --> 32:04.780
+It strengthened the claim beyond what the text actually supported,
+
+32:05.160 --> 32:08.100
+injecting a false premise into the justification store.
+
+32:08.740 --> 32:13.060
+That is a terrifyingly subtle error, especially in a safety-critical environment.
+
+32:13.060 --> 32:19.020
+So, let's say six months later, the engineers realized that reader version 1.0
+
+32:19.020 --> 32:21.880
+has a systematic blind spot for this kind of phrasing
+
+32:21.880 --> 32:25.520
+and has been injecting strengthened errors into the database.
+
+32:26.040 --> 32:26.720
+A major problem.
+
+32:27.000 --> 32:29.480
+Does the AI have to undergo total amnesia?
+
+32:29.840 --> 32:33.600
+Does it have to dump the entire justification store and start from scratch?
+
+32:33.800 --> 32:34.380
+Not at all.
+
+32:34.680 --> 32:37.480
+And this is where the architecture truly shines.
+
+32:37.480 --> 32:42.560
+To manage fallible readers, the system utilizes a mechanism called guards.
+
+32:43.120 --> 32:43.640
+Guards.
+
+32:44.100 --> 32:45.540
+Like a security guard.
+
+32:45.940 --> 32:49.920
+Think of a guard as a cryptographic signature or a digital wax seal
+
+32:49.920 --> 32:52.540
+applied to every single logical proposition,
+
+32:53.120 --> 32:55.960
+recording exactly which version of the reader generated it.
+
+32:56.900 --> 33:00.060
+Imagine a massive graph database of millions of facts.
+
+33:00.700 --> 33:05.100
+The first million facts were ingested and translated by reader version 1.0.
+
+33:05.100 --> 33:11.380
+So, all those specific nodes have a version 1.0 guard attached to their evidential record?
+
+33:11.820 --> 33:12.020
+Yes.
+
+33:12.660 --> 33:16.380
+Now, upon discovering the systematic strengthening error in version 1.0,
+
+33:16.980 --> 33:21.500
+the system administrator simply issues a command to withdraw the guard for that specific version.
+
+33:21.760 --> 33:22.500
+You break the seal.
+
+33:23.180 --> 33:26.700
+And mechanically, how does the system respond to a broken guard?
+
+33:27.080 --> 33:30.920
+The AI automatically triggers the locality of repair algorithms.
+
+33:30.920 --> 33:35.820
+It instantly quarantines only the specific propositions generated by version 1.0
+
+33:35.820 --> 33:40.920
+and traces the red strings to quarantine any downstream conclusions derived from them.
+
+33:41.300 --> 33:42.940
+But wait, does it lose the original data?
+
+33:43.480 --> 33:43.740
+No.
+
+33:44.240 --> 33:48.260
+Because the system kept the original unaltered raw text in its documentary memory,
+
+33:48.740 --> 33:49.700
+it doesn't lose the data.
+
+33:50.120 --> 33:50.980
+Oh, that's smart.
+
+33:50.980 --> 33:53.960
+You simply deploy reader version 2.0,
+
+33:54.300 --> 33:57.060
+point it at the specific set of quarantined documents,
+
+33:57.560 --> 34:00.340
+have it re-translate them with its improved parsers,
+
+34:00.600 --> 34:02.120
+and patch the logic board.
+
+34:02.460 --> 34:04.360
+While the rest of the system keeps running.
+
+34:04.620 --> 34:04.980
+Exactly.
+
+34:05.740 --> 34:07.440
+The millions of other facts in the database,
+
+34:07.640 --> 34:09.880
+processed by different reliable reader versions,
+
+34:10.360 --> 34:14.280
+remain completely untouched and operational during this entire repair sequence.
+
+34:14.620 --> 34:16.920
+The granularity of control is incredible.
+
+34:16.920 --> 34:21.080
+But let me step back and look at the macro architecture here.
+
+34:21.620 --> 34:25.220
+Tracing strings, checking guards, validating dual timelines.
+
+34:26.080 --> 34:30.100
+If the system has to traverse this massive, directed acyclic graph
+
+34:30.100 --> 34:32.500
+every single time I ask it a simple question,
+
+34:33.300 --> 34:34.840
+wouldn't the latency be unusable?
+
+34:35.300 --> 34:36.360
+It would be, yes.
+
+34:37.020 --> 34:41.280
+If I ask a multi-billion node graph what the capital of France is,
+
+34:41.340 --> 34:43.420
+and it has to prove it from first principles
+
+34:43.420 --> 34:47.360
+by checking three different document origins and validating the timestamps,
+
+34:47.520 --> 34:49.780
+I mean, I'd be waiting 10 minutes for an answer.
+
+34:50.600 --> 34:52.460
+How does this architecture stay fast enough
+
+34:52.460 --> 34:54.300
+to be a viable conversational agent?
+
+34:54.940 --> 34:56.400
+That exact latency problem
+
+34:56.400 --> 34:59.280
+is why a purely symbolic architecture isn't enough.
+
+34:59.960 --> 35:01.460
+To achieve conversational speed,
+
+35:01.900 --> 35:04.320
+we have to bring neural networks fully back into the picture
+
+35:04.320 --> 35:06.680
+through a process the paper calls consolidation.
+
+35:07.460 --> 35:08.060
+Consolidation.
+
+35:08.240 --> 35:11.060
+To understand how the AI maintains high-speed inference
+
+35:11.060 --> 35:12.400
+without losing its receipts,
+
+35:12.600 --> 35:15.020
+we need to map out its complete memory hierarchy.
+
+35:15.640 --> 35:18.520
+The authors define four distinct types of memory.
+
+35:18.700 --> 35:20.680
+We've covered documentary and structural.
+
+35:20.860 --> 35:22.080
+Map all four out for me.
+
+35:22.260 --> 35:22.500
+One.
+
+35:22.840 --> 35:23.680
+Documentary memory,
+
+35:24.240 --> 35:27.020
+the immutable archive of original textual sources.
+
+35:27.660 --> 35:27.960
+Two.
+
+35:28.520 --> 35:29.380
+Structural memory.
+
+35:29.840 --> 35:31.500
+This is the justification store,
+
+35:31.600 --> 35:32.820
+the explicit propositions,
+
+35:33.040 --> 35:33.540
+the rules,
+
+35:33.860 --> 35:35.040
+the graph of red strings.
+
+35:35.200 --> 35:36.060
+Okay, that's two.
+
+35:36.340 --> 35:36.680
+Three.
+
+35:37.240 --> 35:38.120
+Episodic memory.
+
+35:38.120 --> 35:41.180
+This acts as a highly detailed system log.
+
+35:41.620 --> 35:43.820
+It records the actual operations performed,
+
+35:44.080 --> 35:45.100
+the history of revisions,
+
+35:45.280 --> 35:46.080
+the human interventions,
+
+35:46.420 --> 35:48.140
+and the failed dependence hypotheses.
+
+35:48.660 --> 35:50.280
+So a completely auditable trail
+
+35:50.280 --> 35:52.880
+of the AI's internal thought processes and actions.
+
+35:53.160 --> 35:53.580
+Exactly.
+
+35:54.260 --> 35:55.060
+And finally, four.
+
+35:55.700 --> 35:56.560
+Parametric memory.
+
+35:57.160 --> 35:58.400
+The learned regularities,
+
+35:58.540 --> 35:59.740
+the neural network weights.
+
+36:00.520 --> 36:02.320
+As you rightly pointed out,
+
+36:02.320 --> 36:04.480
+if the AI must consult the slow,
+
+36:04.660 --> 36:05.700
+exact structural memory
+
+36:05.700 --> 36:07.500
+for every single user query,
+
+36:08.000 --> 36:10.160
+the compute cost and latency become prohibitive.
+
+36:10.380 --> 36:11.180
+So what does it do?
+
+36:11.640 --> 36:13.260
+It utilizes the parametric memory
+
+36:13.260 --> 36:14.400
+as a high-speed cache.
+
+36:14.700 --> 36:16.560
+Let me see if I have the mechanics of this straight.
+
+36:17.040 --> 36:18.600
+The structural memory is like
+
+36:18.600 --> 36:20.160
+a master mathematician.
+
+36:20.560 --> 36:20.980
+I like that.
+
+36:21.400 --> 36:23.440
+It can derive complex formulas from scratch,
+
+36:23.560 --> 36:25.860
+writing out exhaustive proofs on a chalkboard.
+
+36:26.240 --> 36:27.040
+But eventually,
+
+36:27.200 --> 36:28.300
+even the master mathematician
+
+36:28.300 --> 36:29.380
+doesn't want to derive
+
+36:29.380 --> 36:31.640
+seven times eight every single time.
+
+36:31.740 --> 36:33.720
+They just memorize the multiplication tables
+
+36:33.720 --> 36:34.360
+to save time.
+
+36:34.660 --> 36:34.740
+Right.
+
+36:34.740 --> 36:36.380
+In this architecture,
+
+36:36.540 --> 36:37.380
+the parametric memory
+
+36:37.380 --> 36:39.420
+is the memorized multiplication table.
+
+36:40.040 --> 36:41.560
+That is a perfect encapsulation
+
+36:41.560 --> 36:43.100
+of the consolidation process.
+
+36:44.000 --> 36:45.520
+The system constantly monitors
+
+36:45.520 --> 36:47.480
+the activity in its justification store.
+
+36:48.400 --> 36:49.940
+It identifies highly stable,
+
+36:50.160 --> 36:52.120
+frequently queried subgraphs of knowledge.
+
+36:52.520 --> 36:54.500
+Like things it gets asked all the time.
+
+36:55.060 --> 36:56.460
+Facts that are asked about constantly,
+
+36:56.860 --> 36:58.420
+possess strong evidential support,
+
+36:58.840 --> 37:01.820
+and rarely experience temporal state changes.
+
+37:01.820 --> 37:04.880
+It extracts those stable facts
+
+37:04.880 --> 37:06.740
+and uses them as training data
+
+37:06.740 --> 37:08.200
+to train a neural network.
+
+37:08.640 --> 37:09.540
+Oh, I see.
+
+37:09.940 --> 37:12.920
+That neural network now acts as a frontline cache.
+
+37:13.300 --> 37:15.060
+When a user asks a common question,
+
+37:15.600 --> 37:16.740
+the AI routes the query
+
+37:16.740 --> 37:18.920
+to the fast parametric cache first,
+
+37:19.460 --> 37:21.200
+entirely bypassing the slow traversal
+
+37:21.200 --> 37:21.920
+of the logic board.
+
+37:21.920 --> 37:22.860
+But wait,
+
+37:23.060 --> 37:24.380
+don't we run right back
+
+37:24.380 --> 37:25.960
+into the baked cake problem?
+
+37:26.200 --> 37:26.620
+How do you mean?
+
+37:27.060 --> 37:28.400
+We spent the first 20 minutes
+
+37:28.400 --> 37:29.720
+establishing that neural networks
+
+37:29.720 --> 37:31.040
+bake facts in,
+
+37:31.100 --> 37:32.360
+and you can't unlearn them
+
+37:32.360 --> 37:33.200
+when they change.
+
+37:33.860 --> 37:35.700
+If you take the pristine logic
+
+37:35.700 --> 37:37.040
+and bake it back
+
+37:37.040 --> 37:38.240
+into a parametric cache,
+
+37:38.600 --> 37:39.580
+aren't we right back
+
+37:39.580 --> 37:40.280
+where we started
+
+37:40.280 --> 37:42.740
+when a fact inevitably needs updating?
+
+37:42.740 --> 37:44.120
+We avoid the trap
+
+37:44.120 --> 37:45.260
+because the architecture
+
+37:45.260 --> 37:47.000
+maintains a strict hierarchy.
+
+37:47.640 --> 37:48.820
+The justification store
+
+37:48.820 --> 37:50.640
+always remains the ultimate
+
+37:50.640 --> 37:52.460
+authoritative source of truth.
+
+37:53.160 --> 37:54.140
+The parametric cache
+
+37:54.140 --> 37:55.280
+is explicitly tagged
+
+37:55.280 --> 37:57.760
+as a derivative disposable product.
+
+37:58.200 --> 37:58.800
+Disposable.
+
+37:59.380 --> 38:01.040
+And to make updating the cache
+
+38:01.040 --> 38:02.400
+computationally feasible,
+
+38:02.940 --> 38:04.320
+the paper introduces a technique
+
+38:04.320 --> 38:05.440
+called sharding.
+
+38:05.920 --> 38:06.680
+Sharding.
+
+38:07.180 --> 38:08.680
+Like partitioning a database
+
+38:08.680 --> 38:09.660
+into smaller fragments.
+
+38:09.820 --> 38:10.180
+Exactly.
+
+38:10.180 --> 38:11.620
+Instead of training
+
+38:11.620 --> 38:13.420
+one massive monolithic
+
+38:13.420 --> 38:14.500
+neural network cache
+
+38:14.500 --> 38:15.540
+where all the weights
+
+38:15.540 --> 38:16.680
+are hopelessly entangled,
+
+38:17.340 --> 38:18.740
+the AI trains the cache
+
+38:18.740 --> 38:20.660
+in thousands of discrete pieces
+
+38:20.660 --> 38:21.880
+or shards.
+
+38:22.260 --> 38:23.000
+Okay, I'm tracking.
+
+38:23.420 --> 38:24.520
+Each shard is mapped
+
+38:24.520 --> 38:25.660
+to a specific subset
+
+38:25.660 --> 38:26.800
+of the justification store.
+
+38:27.340 --> 38:28.260
+Let's say a specific
+
+38:28.260 --> 38:29.200
+evidential record
+
+38:29.200 --> 38:30.660
+is suddenly withdrawn
+
+38:30.660 --> 38:31.440
+because a document
+
+38:31.440 --> 38:32.420
+is retracted.
+
+38:32.800 --> 38:34.660
+The AI updates
+
+38:34.660 --> 38:35.720
+the logic board instantly.
+
+38:35.960 --> 38:36.240
+Right.
+
+38:36.680 --> 38:38.220
+Then it simply locates
+
+38:38.220 --> 38:39.760
+the specific parametric shard
+
+38:39.760 --> 38:40.440
+that was trained
+
+38:40.440 --> 38:41.860
+on that retracted evidence
+
+38:41.860 --> 38:43.800
+throws that single shard away
+
+38:43.800 --> 38:45.000
+and retrains it
+
+38:45.000 --> 38:46.200
+on the newly updated logic.
+
+38:46.740 --> 38:47.740
+So you don't throw away
+
+38:47.740 --> 38:48.500
+the whole cake.
+
+38:48.600 --> 38:49.220
+You just throw away
+
+38:49.220 --> 38:49.780
+one slice
+
+38:49.780 --> 38:51.500
+and rebake that specific slice.
+
+38:51.800 --> 38:52.240
+Precisely.
+
+38:52.840 --> 38:54.180
+The other thousands of shards
+
+38:54.180 --> 38:55.100
+continue operating
+
+38:55.100 --> 38:56.660
+at full conversational speed
+
+38:56.660 --> 38:57.840
+without interruption.
+
+38:58.040 --> 38:59.060
+That's a brilliant way
+
+38:59.060 --> 39:00.080
+to isolate the damage
+
+39:00.080 --> 39:01.840
+even in the neural network layer.
+
+39:01.980 --> 39:03.640
+But training neural networks,
+
+39:03.760 --> 39:05.160
+even small shards,
+
+39:05.280 --> 39:05.840
+isn't free.
+
+39:05.840 --> 39:07.320
+How does the system
+
+39:07.320 --> 39:08.620
+dynamically decide
+
+39:08.620 --> 39:09.720
+what is worth caching
+
+39:09.720 --> 39:11.020
+and what should be left
+
+39:11.020 --> 39:12.780
+in the slow structural memory?
+
+39:13.560 --> 39:14.460
+It's determined
+
+39:14.460 --> 39:15.300
+by a continuous
+
+39:15.300 --> 39:16.540
+economic calculation.
+
+39:17.420 --> 39:18.760
+The paper actually provides
+
+39:18.760 --> 39:19.960
+the mathematical conditions
+
+39:19.960 --> 39:20.780
+for what they title
+
+39:20.780 --> 39:22.680
+when consolidation pays.
+
+39:23.340 --> 39:24.480
+So it's literally doing
+
+39:24.480 --> 39:25.720
+a cost-benefit analysis.
+
+39:26.500 --> 39:27.540
+The AI evaluates
+
+39:27.540 --> 39:28.500
+the query frequency
+
+39:28.500 --> 39:29.420
+against the volatility
+
+39:29.420 --> 39:30.140
+of the data.
+
+39:30.720 --> 39:31.960
+You only consolidate knowledge
+
+39:31.960 --> 39:33.460
+that is queried frequently
+
+39:33.460 --> 39:34.700
+and changes rarely.
+
+39:34.700 --> 39:36.220
+Okay, that makes sense.
+
+39:36.720 --> 39:38.380
+If a fact is hotly disputed
+
+39:38.380 --> 39:39.540
+or if it relies on
+
+39:39.540 --> 39:40.880
+temporal fluents
+
+39:40.880 --> 39:41.520
+that are constantly
+
+39:41.520 --> 39:42.260
+shifting state,
+
+39:42.780 --> 39:44.000
+the computational cost
+
+39:44.000 --> 39:45.140
+of constantly retraining
+
+39:45.140 --> 39:46.300
+the shard outweighs
+
+39:46.300 --> 39:47.340
+the latency benefit
+
+39:47.340 --> 39:47.920
+of the cache.
+
+39:48.360 --> 39:49.520
+So it just doesn't cache it.
+
+39:49.900 --> 39:50.240
+Therefore,
+
+39:50.560 --> 39:51.200
+highly volatile
+
+39:51.200 --> 39:52.280
+or disputed facts
+
+39:52.280 --> 39:53.320
+are intentionally blocked
+
+39:53.320 --> 39:53.980
+from the cache.
+
+39:54.420 --> 39:55.540
+They remain exclusively
+
+39:55.540 --> 39:57.520
+in the slow, exact store
+
+39:57.520 --> 39:58.760
+to ensure accuracy.
+
+39:59.380 --> 40:01.440
+The AI is perpetually balancing
+
+40:01.440 --> 40:02.780
+the latency of neural networks
+
+40:02.780 --> 40:04.380
+against the rigorous accuracy
+
+40:04.380 --> 40:05.620
+of explicit logic.
+
+40:06.240 --> 40:07.180
+It's an internal economy
+
+40:07.180 --> 40:07.720
+of compute.
+
+40:08.280 --> 40:09.080
+That makes total sense.
+
+40:09.440 --> 40:10.620
+Okay, so we have
+
+40:10.620 --> 40:11.540
+the backend architecture
+
+40:11.540 --> 40:12.080
+mapped out.
+
+40:12.280 --> 40:13.180
+The system has ingested
+
+40:13.180 --> 40:13.660
+the data,
+
+40:13.860 --> 40:14.500
+traced the rumors,
+
+40:14.720 --> 40:15.740
+isolated the contradictions,
+
+40:15.960 --> 40:17.220
+and economically cached
+
+40:17.220 --> 40:18.340
+the stable truths.
+
+40:18.760 --> 40:19.420
+A lot going on
+
+40:19.420 --> 40:19.900
+under the hood.
+
+40:20.160 --> 40:20.960
+But how does it actually
+
+40:20.960 --> 40:22.140
+interface with the user?
+
+40:22.340 --> 40:23.920
+If I ask it a complex question
+
+40:23.920 --> 40:25.240
+involving a disputed fact,
+
+40:25.600 --> 40:26.440
+how does it present
+
+40:26.440 --> 40:27.420
+this web of logic
+
+40:27.420 --> 40:28.860
+without just flattening it
+
+40:28.860 --> 40:30.000
+into a hallucinated,
+
+40:30.220 --> 40:31.220
+overconfident sentence?
+
+40:31.220 --> 40:32.060
+The interface
+
+40:32.060 --> 40:33.060
+is heavily regulated
+
+40:33.060 --> 40:33.740
+by a principle
+
+40:33.740 --> 40:34.640
+the paper calls
+
+40:34.640 --> 40:36.160
+faithful expression.
+
+40:36.860 --> 40:37.440
+Faithful expression.
+
+40:37.900 --> 40:38.500
+The generator,
+
+40:38.840 --> 40:39.940
+the parametric component
+
+40:39.940 --> 40:41.320
+that actually translates
+
+40:41.320 --> 40:42.240
+the logic back
+
+40:42.240 --> 40:43.380
+into human readable text,
+
+40:43.620 --> 40:45.460
+is mathematically constrained.
+
+40:45.600 --> 40:46.860
+It cannot output
+
+40:46.860 --> 40:47.360
+a statement
+
+40:47.360 --> 40:48.600
+that contradicts
+
+40:48.600 --> 40:49.240
+the exact state
+
+40:49.240 --> 40:50.120
+of the structural memory.
+
+40:50.460 --> 40:51.680
+What does that constraint
+
+40:51.680 --> 40:52.100
+look like
+
+40:52.100 --> 40:53.560
+in a practical conversation?
+
+40:54.300 --> 40:55.380
+Let's return
+
+40:55.380 --> 40:56.160
+to our disputed
+
+40:56.160 --> 40:57.000
+construction timeline.
+
+40:57.000 --> 40:59.040
+If you ask the AI,
+
+40:59.840 --> 41:00.780
+was the window fitted
+
+41:00.780 --> 41:01.640
+before the trim?
+
+41:02.420 --> 41:03.140
+And the trim date
+
+41:03.140 --> 41:03.940
+is currently tagged
+
+41:03.940 --> 41:05.380
+as disputed
+
+41:05.380 --> 41:06.140
+in the store
+
+41:06.140 --> 41:07.000
+due to the conflict
+
+41:07.000 --> 41:07.840
+between the site rule
+
+41:07.840 --> 41:08.360
+and the invoice.
+
+41:08.780 --> 41:09.680
+The generator
+
+41:09.680 --> 41:10.760
+is explicitly banned
+
+41:10.760 --> 41:12.360
+from using statistical probability
+
+41:12.360 --> 41:13.280
+to smooth over
+
+41:13.280 --> 41:14.020
+the conversation.
+
+41:14.480 --> 41:15.060
+So it can't say
+
+41:15.060 --> 41:16.440
+most likely yes.
+
+41:16.680 --> 41:17.420
+It cannot say that.
+
+41:17.660 --> 41:18.520
+It can't just act
+
+41:18.520 --> 41:19.880
+like a confident intern
+
+41:19.880 --> 41:21.020
+trying to please the boss.
+
+41:21.240 --> 41:21.700
+Exactly.
+
+41:22.120 --> 41:23.180
+It must surface
+
+41:23.180 --> 41:24.280
+the structural reality
+
+41:24.280 --> 41:25.340
+of the dispute.
+
+41:25.340 --> 41:27.160
+It is forced to generate
+
+41:27.160 --> 41:28.500
+a nuanced response
+
+41:28.500 --> 41:29.100
+such as
+
+41:29.100 --> 41:30.940
+the timeline is disputed
+
+41:30.940 --> 41:31.900
+and depends on the validity
+
+41:31.900 --> 41:32.960
+of invoice 889.
+
+41:33.640 --> 41:34.560
+If the invoice date
+
+41:34.560 --> 41:35.180
+is accurate,
+
+41:35.440 --> 41:36.060
+it contradicts
+
+41:36.060 --> 41:36.840
+site rule 42.
+
+41:37.580 --> 41:38.400
+If the site rule
+
+41:38.400 --> 41:39.160
+holds priority,
+
+41:39.300 --> 41:40.060
+the window preceded
+
+41:40.060 --> 41:40.420
+the trim.
+
+41:41.140 --> 41:41.860
+If the invoice
+
+41:41.860 --> 41:42.580
+holds priority,
+
+41:42.980 --> 41:43.760
+the available records
+
+41:43.760 --> 41:44.380
+are insufficient
+
+41:44.380 --> 41:45.440
+to determine the order.
+
+41:46.580 --> 41:48.020
+It forces the structural ambiguity
+
+41:48.020 --> 41:49.080
+directly into the open.
+
+41:49.680 --> 41:50.240
+I can see how
+
+41:50.240 --> 41:50.980
+that might be frustrating
+
+41:50.980 --> 41:51.600
+if you're just looking
+
+41:51.600 --> 41:52.720
+for a quick trivia answer,
+
+41:53.340 --> 41:55.040
+but it is infinitely
+
+41:55.040 --> 41:55.760
+more valuable
+
+41:55.760 --> 41:57.440
+if you're a project manager
+
+41:57.440 --> 41:58.820
+making a multi-million dollar
+
+41:58.820 --> 41:59.760
+supply chain decision.
+
+42:00.240 --> 42:00.960
+But the authors argue
+
+42:00.960 --> 42:01.800
+that text-based
+
+42:01.800 --> 42:02.640
+faithful expression
+
+42:02.640 --> 42:03.300
+isn't enough
+
+42:03.300 --> 42:04.380
+for complex status sets.
+
+42:04.600 --> 42:04.820
+Oh.
+
+42:05.520 --> 42:06.520
+What else do they suggest?
+
+42:07.440 --> 42:08.140
+Flyxion proposes
+
+42:08.140 --> 42:08.900
+a radical new
+
+42:08.900 --> 42:10.540
+spatial UI for the user.
+
+42:11.140 --> 42:12.320
+An interactive visualization
+
+42:12.320 --> 42:12.940
+they call
+
+42:12.940 --> 42:14.780
+the map of what is held.
+
+42:15.020 --> 42:16.280
+The map of what is held.
+
+42:16.980 --> 42:17.540
+Think of it less
+
+42:17.540 --> 42:18.540
+like a chatbot window
+
+42:18.540 --> 42:19.180
+and more like
+
+42:19.180 --> 42:19.720
+the interface
+
+42:19.720 --> 42:20.840
+of a grand strategy
+
+42:20.840 --> 42:21.600
+video game.
+
+42:21.860 --> 42:22.100
+Okay,
+
+42:22.100 --> 42:23.320
+I have to challenge this.
+
+42:24.600 --> 42:25.520
+Visualizing a database
+
+42:25.520 --> 42:26.740
+as a video game map,
+
+42:26.820 --> 42:27.840
+is that actually
+
+42:27.840 --> 42:29.060
+mathematically useful
+
+42:29.060 --> 42:30.020
+for truth maintenance
+
+42:30.020 --> 42:30.740
+or is it just
+
+42:30.740 --> 42:32.360
+a slick UI gimmick
+
+42:32.360 --> 42:33.060
+to make the software
+
+42:33.060 --> 42:33.760
+look futuristic?
+
+42:34.600 --> 42:34.940
+If we look
+
+42:34.940 --> 42:36.200
+at the cognitive science
+
+42:36.200 --> 42:37.060
+of how humans
+
+42:37.060 --> 42:38.200
+process information,
+
+42:38.540 --> 42:40.360
+it's profoundly necessary.
+
+42:40.520 --> 42:40.780
+Really?
+
+42:41.160 --> 42:41.760
+The human brain
+
+42:41.760 --> 42:43.280
+evolved for spatial memory.
+
+42:43.980 --> 42:44.440
+If you search
+
+42:44.440 --> 42:45.140
+a standard database
+
+42:45.140 --> 42:46.300
+and get a list of facts,
+
+42:46.420 --> 42:47.460
+the list changes
+
+42:47.460 --> 42:48.300
+order dynamically
+
+42:48.300 --> 42:49.700
+based on the exact phrasing
+
+42:49.700 --> 42:50.480
+of your query
+
+42:50.480 --> 42:51.840
+or the relevance algorithm,
+
+42:52.180 --> 42:53.100
+that fluidity
+
+42:53.100 --> 42:54.040
+destroys your ability
+
+42:54.040 --> 42:55.260
+to build a mental model.
+
+42:56.000 --> 42:56.640
+Because it keeps moving.
+
+42:56.900 --> 42:57.160
+Right.
+
+42:57.680 --> 42:58.440
+But a persistent
+
+42:58.440 --> 42:59.440
+spatial map
+
+42:59.440 --> 43:00.500
+leverages our
+
+43:00.500 --> 43:01.480
+evolutionary ability
+
+43:01.480 --> 43:02.100
+to remember
+
+43:02.100 --> 43:03.400
+where physical objects
+
+43:03.400 --> 43:03.940
+are located.
+
+43:04.080 --> 43:05.040
+Like knowing exactly
+
+43:05.040 --> 43:05.920
+where a specific
+
+43:05.920 --> 43:06.660
+obscure book
+
+43:06.660 --> 43:07.220
+is located
+
+43:07.220 --> 43:08.660
+on the third shelf
+
+43:08.660 --> 43:09.220
+of a library,
+
+43:09.340 --> 43:09.860
+even if you haven't
+
+43:09.860 --> 43:10.700
+visited that section
+
+43:10.700 --> 43:11.380
+in five years,
+
+43:11.760 --> 43:12.460
+simply because
+
+43:12.460 --> 43:13.380
+your brain mapped
+
+43:13.380 --> 43:14.220
+the physical space.
+
+43:14.580 --> 43:15.020
+Exactly.
+
+43:15.580 --> 43:17.080
+In this proposed UI,
+
+43:17.080 --> 43:18.260
+knowledge is mapped
+
+43:18.260 --> 43:20.060
+into topographical regions.
+
+43:20.820 --> 43:21.860
+Unread or untranslated
+
+43:21.860 --> 43:23.200
+documents literally appear
+
+43:23.200 --> 43:25.160
+covered in a visual fog,
+
+43:25.420 --> 43:26.700
+akin to the fog of war
+
+43:26.700 --> 43:27.760
+in strategy games,
+
+43:28.280 --> 43:29.800
+indicating unexplored data.
+
+43:30.440 --> 43:31.400
+Oh, that's clever.
+
+43:32.180 --> 43:32.740
+Reports that are
+
+43:32.740 --> 43:33.740
+temporally old
+
+43:33.740 --> 43:35.160
+and have been re-verified
+
+43:35.160 --> 43:36.980
+visibly fade in saturation.
+
+43:37.680 --> 43:38.140
+And crucially,
+
+43:38.560 --> 43:39.360
+the luminosity
+
+43:39.360 --> 43:40.080
+or brightness
+
+43:40.080 --> 43:41.300
+of a specific region
+
+43:41.300 --> 43:41.800
+on the map
+
+43:41.800 --> 43:43.120
+directly correlates
+
+43:43.120 --> 43:43.640
+to the number
+
+43:43.640 --> 43:45.220
+of independent origin records
+
+43:45.220 --> 43:46.880
+supporting that proposition.
+
+43:47.700 --> 43:48.280
+So you don't have
+
+43:48.280 --> 43:49.560
+to read a confidence score.
+
+43:49.700 --> 43:50.320
+You can literally
+
+43:50.320 --> 43:51.480
+see the structural weight
+
+43:51.480 --> 43:52.000
+of the evidence
+
+43:52.000 --> 43:52.800
+glowing on the screen.
+
+43:53.040 --> 43:53.340
+Yes.
+
+43:54.140 --> 43:54.400
+Yeah.
+
+43:54.900 --> 43:55.760
+The paper details
+
+43:55.760 --> 43:57.380
+a hypothetical user interaction
+
+43:57.380 --> 43:58.660
+they call the expedition
+
+43:58.660 --> 43:59.900
+to demonstrate
+
+43:59.900 --> 44:00.960
+the power of this UI.
+
+44:01.840 --> 44:02.540
+Let's hear it.
+
+44:02.760 --> 44:03.560
+Imagine a user
+
+44:03.560 --> 44:04.600
+navigating this map
+
+44:04.600 --> 44:05.480
+and spotting
+
+44:05.480 --> 44:06.480
+an incredibly bright
+
+44:06.480 --> 44:07.520
+glowing region.
+
+44:08.280 --> 44:09.380
+The brightness indicates
+
+44:09.380 --> 44:11.020
+a highly supported proposition,
+
+44:11.300 --> 44:12.440
+perhaps claiming
+
+44:12.440 --> 44:13.480
+a major bridge
+
+44:13.480 --> 44:14.560
+was closed for repairs
+
+44:14.560 --> 44:15.520
+in a specific year,
+
+44:15.960 --> 44:16.660
+seemingly backed
+
+44:16.660 --> 44:17.840
+by a blazing
+
+44:17.840 --> 44:19.240
+40 independent records.
+
+44:19.760 --> 44:21.060
+A cluster of 40 records
+
+44:21.060 --> 44:22.620
+seems undeniably true.
+
+44:22.780 --> 44:23.620
+The visual weight
+
+44:23.620 --> 44:25.040
+just pulls your attention.
+
+44:25.320 --> 44:25.500
+Right.
+
+44:25.840 --> 44:26.820
+But the user decides
+
+44:26.820 --> 44:27.400
+to investigate.
+
+44:28.080 --> 44:29.020
+They zoom into
+
+44:29.020 --> 44:29.600
+the bright node
+
+44:29.600 --> 44:30.580
+and begin reading
+
+44:30.580 --> 44:31.680
+the evidential records.
+
+44:32.340 --> 44:33.220
+Very quickly,
+
+44:33.640 --> 44:34.260
+human intuition
+
+44:34.260 --> 44:34.800
+kicks in.
+
+44:35.340 --> 44:36.160
+They realize that
+
+44:36.160 --> 44:37.760
+38 of those 40 records
+
+44:37.760 --> 44:38.240
+possess
+
+44:38.240 --> 44:40.280
+suspiciously similar phrasing.
+
+44:40.280 --> 44:41.400
+Oh, let me guess.
+
+44:41.400 --> 44:42.960
+They are essentially
+
+44:42.960 --> 44:44.420
+verbatim copies
+
+44:44.420 --> 44:45.240
+of a single
+
+44:45.240 --> 44:46.560
+initial news bulletin.
+
+44:46.680 --> 44:47.640
+The system's
+
+44:47.640 --> 44:48.800
+dependence hypothesis
+
+44:48.800 --> 44:49.740
+failed to catch
+
+44:49.740 --> 44:50.680
+the rumor mill
+
+44:50.680 --> 44:51.580
+in this instance.
+
+44:52.060 --> 44:52.460
+Exactly.
+
+44:53.160 --> 44:53.760
+So,
+
+44:54.020 --> 44:55.000
+the user intervenes.
+
+44:55.560 --> 44:56.260
+Using the UI,
+
+44:56.380 --> 44:57.260
+they manually group
+
+44:57.260 --> 44:58.300
+those 38 copies
+
+44:58.300 --> 44:59.000
+and link them
+
+44:59.000 --> 44:59.580
+to the single
+
+44:59.580 --> 45:00.420
+original source,
+
+45:00.580 --> 45:01.700
+explicitly declaring
+
+45:01.700 --> 45:03.140
+a dependence hypothesis
+
+45:03.140 --> 45:03.960
+to the system.
+
+45:04.380 --> 45:05.040
+And what happens
+
+45:05.040 --> 45:05.560
+on the map?
+
+45:05.880 --> 45:06.940
+As they execute
+
+45:06.940 --> 45:07.480
+the command,
+
+45:07.780 --> 45:08.800
+they watch the map's
+
+45:08.800 --> 45:10.240
+topography physically
+
+45:10.240 --> 45:11.160
+alter right in front
+
+45:11.160 --> 45:11.420
+of them.
+
+45:12.320 --> 45:13.160
+The region's
+
+45:13.160 --> 45:13.860
+brightness dims
+
+45:13.860 --> 45:14.260
+dramatically,
+
+45:14.920 --> 45:15.680
+dropping from the
+
+45:15.680 --> 45:16.320
+visual weight of
+
+45:16.320 --> 45:17.680
+40 independent reports
+
+45:17.680 --> 45:18.980
+to just three
+
+45:18.980 --> 45:20.360
+true verified origins.
+
+45:21.020 --> 45:21.660
+That feedback loop
+
+45:21.660 --> 45:22.640
+must be incredibly
+
+45:22.640 --> 45:23.580
+satisfying for an
+
+45:23.580 --> 45:23.980
+analyst.
+
+45:24.580 --> 45:25.520
+But if the human
+
+45:25.520 --> 45:26.440
+has to manually
+
+45:26.440 --> 45:27.480
+group the rumors,
+
+45:28.100 --> 45:28.760
+didn't the user
+
+45:28.760 --> 45:29.960
+just do the AI's
+
+45:29.960 --> 45:31.080
+job for it?
+
+45:31.180 --> 45:31.600
+Doesn't that
+
+45:31.600 --> 45:32.760
+defeat the purpose
+
+45:32.760 --> 45:33.280
+of automation?
+
+45:33.840 --> 45:34.360
+Not at all,
+
+45:34.540 --> 45:35.040
+because of
+
+45:35.040 --> 45:35.840
+episodic memory.
+
+45:36.340 --> 45:37.020
+When the human
+
+45:37.020 --> 45:37.760
+executes that
+
+45:37.760 --> 45:38.500
+manual grouping,
+
+45:38.800 --> 45:39.780
+the AI logs
+
+45:39.780 --> 45:40.340
+the action.
+
+45:40.980 --> 45:41.620
+Oh, I see.
+
+45:41.940 --> 45:42.460
+That human
+
+45:42.460 --> 45:43.480
+intervention instantly
+
+45:43.480 --> 45:44.960
+becomes high-value
+
+45:44.960 --> 45:46.300
+supervised training
+
+45:46.300 --> 45:46.640
+data.
+
+45:47.420 --> 45:48.760
+The AI analyzes
+
+45:48.760 --> 45:49.260
+the semantic
+
+45:49.260 --> 45:50.060
+relationship the
+
+45:50.060 --> 45:50.460
+human just
+
+45:50.460 --> 45:51.700
+identified and
+
+45:51.700 --> 45:52.200
+updates its
+
+45:52.200 --> 45:53.080
+internal parameters
+
+45:53.080 --> 45:53.680
+for spotting
+
+45:53.680 --> 45:54.680
+similar dependent
+
+45:54.680 --> 45:55.280
+copies in the
+
+45:55.280 --> 45:55.520
+future.
+
+45:56.100 --> 45:56.860
+So it learns
+
+45:56.860 --> 45:57.800
+from the human's
+
+45:57.800 --> 45:58.560
+spatial reasoning.
+
+45:58.920 --> 45:59.720
+The map of
+
+45:59.720 --> 46:00.180
+what is held
+
+46:00.180 --> 46:00.820
+isn't just a
+
+46:00.820 --> 46:01.300
+display.
+
+46:01.780 --> 46:02.720
+It's a symbiotic
+
+46:02.720 --> 46:03.440
+training environment
+
+46:03.440 --> 46:04.760
+where human's
+
+46:04.760 --> 46:05.620
+spatial intuition
+
+46:05.620 --> 46:07.140
+continuously refines
+
+46:07.140 --> 46:07.960
+machine logic.
+
+46:07.960 --> 46:09.380
+It's human
+
+46:09.380 --> 46:09.960
+in-the-loop
+
+46:09.960 --> 46:10.780
+truth maintenance.
+
+46:10.780 --> 46:12.080
+That is a
+
+46:12.080 --> 46:12.920
+brilliant synthesis
+
+46:12.920 --> 46:13.760
+of our strengths
+
+46:13.760 --> 46:14.720
+and the machine's
+
+46:14.720 --> 46:14.980
+scale.
+
+46:15.860 --> 46:16.860
+Okay, so we have
+
+46:16.860 --> 46:17.700
+this sweeping,
+
+46:18.020 --> 46:18.440
+beautiful,
+
+46:18.640 --> 46:19.700
+theoretical architecture.
+
+46:20.360 --> 46:21.480
+It is quite a
+
+46:21.480 --> 46:21.740
+theory.
+
+46:22.420 --> 46:23.360
+The three places
+
+46:23.360 --> 46:24.020
+for knowledge,
+
+46:24.440 --> 46:25.400
+the algorithmic
+
+46:25.400 --> 46:26.460
+locality of repair,
+
+46:26.920 --> 46:27.800
+the wax seal guard
+
+46:27.800 --> 46:29.080
+system, the sharded
+
+46:29.080 --> 46:30.420
+caches, the spatial
+
+46:30.420 --> 46:30.900
+map UI.
+
+46:31.680 --> 46:32.620
+It sounds perfect
+
+46:32.620 --> 46:34.240
+on paper, but theory
+
+46:34.240 --> 46:35.140
+is cheap in computer
+
+46:35.140 --> 46:35.560
+science.
+
+46:35.860 --> 46:36.580
+Very cheap.
+
+46:37.480 --> 46:37.960
+Does this
+
+46:37.960 --> 46:38.940
+architecture actually
+
+46:38.940 --> 46:40.040
+run on real
+
+46:40.040 --> 46:40.380
+silicon?
+
+46:40.960 --> 46:41.640
+We have to look at
+
+46:41.640 --> 46:42.080
+the proof in the
+
+46:42.080 --> 46:42.260
+pudding.
+
+46:42.720 --> 46:43.300
+This is where we
+
+46:43.300 --> 46:43.720
+turn to the
+
+46:43.720 --> 46:44.500
+empirical data in
+
+46:44.500 --> 46:44.860
+the paper,
+
+46:44.960 --> 46:45.500
+detailed in the
+
+46:45.500 --> 46:46.160
+chapter titled
+
+46:46.160 --> 46:47.480
+A First Reader.
+
+46:47.720 --> 46:48.960
+A First Reader.
+
+46:49.300 --> 46:50.000
+Flyxion didn't just
+
+46:50.000 --> 46:50.720
+write theory, they
+
+46:50.720 --> 46:51.860
+built a scaled-down
+
+46:51.860 --> 46:52.640
+prototype of the
+
+46:52.640 --> 46:53.480
+system to test the
+
+46:53.480 --> 46:54.720
+bottlenecks, and the
+
+46:54.720 --> 46:55.500
+results are a
+
+46:55.500 --> 46:56.920
+massive, sobering
+
+46:56.920 --> 46:57.800
+reality check for
+
+46:57.800 --> 46:58.280
+the industry.
+
+46:58.480 --> 46:58.880
+Oh boy.
+
+46:59.080 --> 46:59.800
+They ran this
+
+46:59.800 --> 47:01.180
+first reader prototype
+
+47:01.180 --> 47:01.980
+on a single,
+
+47:02.400 --> 47:02.960
+off-the-shelf
+
+47:02.960 --> 47:03.860
+consumer graphics
+
+47:03.860 --> 47:05.500
+card, an RTX 5060.
+
+47:05.780 --> 47:07.060
+Wait, a consumer
+
+47:07.060 --> 47:08.020
+graphics card?
+
+47:08.660 --> 47:09.400
+They didn't use a
+
+47:09.400 --> 47:10.300
+massive, multi-million
+
+47:10.300 --> 47:11.240
+dollar server cluster?
+
+47:11.720 --> 47:12.540
+No, the goal was to
+
+47:12.540 --> 47:13.020
+prove that the
+
+47:13.020 --> 47:13.940
+fundamental architecture
+
+47:13.940 --> 47:14.700
+of the justification
+
+47:14.700 --> 47:16.620
+store is computationally
+
+47:16.620 --> 47:17.440
+efficient enough to
+
+47:17.440 --> 47:18.680
+run locally without
+
+47:18.680 --> 47:19.620
+massive overhead.
+
+47:19.780 --> 47:20.520
+Wow, okay.
+
+47:20.860 --> 47:21.840
+The experimental task
+
+47:21.840 --> 47:22.660
+involved feeding the
+
+47:22.660 --> 47:23.560
+AI a series of
+
+47:23.560 --> 47:24.860
+unstructured text
+
+47:24.860 --> 47:25.900
+reports detailing
+
+47:25.900 --> 47:27.360
+temporal orderings,
+
+47:27.420 --> 47:28.420
+event A happened
+
+47:28.420 --> 47:30.040
+before event B, and
+
+47:30.040 --> 47:30.700
+the physical movement
+
+47:30.700 --> 47:31.580
+of objects between
+
+47:31.580 --> 47:31.960
+rooms.
+
+47:31.960 --> 47:33.480
+Essentially extracting
+
+47:33.480 --> 47:34.740
+logic puzzles from
+
+47:34.740 --> 47:35.680
+natural language.
+
+47:36.120 --> 47:36.940
+How did the
+
+47:36.940 --> 47:37.780
+architecture perform?
+
+47:38.660 --> 47:39.040
+On sentence
+
+47:39.040 --> 47:39.620
+structures and
+
+47:39.620 --> 47:40.520
+vocabulary that the
+
+47:40.520 --> 47:41.200
+reader model had
+
+47:41.200 --> 47:42.500
+explicitly seen during
+
+47:42.500 --> 47:43.280
+its initial training
+
+47:43.280 --> 47:44.400
+phase, the system was
+
+47:44.400 --> 47:44.760
+flawless.
+
+47:45.300 --> 47:46.920
+100% perfect extraction
+
+47:46.920 --> 47:47.900
+and logical reasoning.
+
+47:48.100 --> 47:48.660
+That's a massive
+
+47:48.660 --> 47:49.200
+success.
+
+47:49.880 --> 47:50.660
+The logic graph
+
+47:50.660 --> 47:51.440
+works.
+
+47:51.780 --> 47:52.400
+The logic graph
+
+47:52.400 --> 47:53.380
+They fed the system
+
+47:53.380 --> 47:54.500
+withheld forms,
+
+47:55.020 --> 47:56.380
+sentences conveying the
+
+47:56.380 --> 47:57.320
+exact same logical
+
+47:57.320 --> 47:59.020
+puzzle, but utilizing
+
+47:59.020 --> 48:00.160
+syntactical structures
+
+48:00.160 --> 48:01.540
+the AI hadn't been
+
+48:01.540 --> 48:02.820
+explicitly trained on.
+
+48:03.380 --> 48:04.180
+Okay, standard
+
+48:04.180 --> 48:04.660
+testing.
+
+48:04.900 --> 48:06.280
+And worse, they
+
+48:06.280 --> 48:07.040
+introduced sentences
+
+48:07.040 --> 48:07.960
+with new words.
+
+48:08.860 --> 48:09.580
+For example, instead
+
+48:09.580 --> 48:10.600
+of saying event A
+
+48:10.600 --> 48:11.960
+preceded event B,
+
+48:12.820 --> 48:13.340
+they use the word
+
+48:13.340 --> 48:14.000
+antedated.
+
+48:14.620 --> 48:15.480
+The logic of the
+
+48:15.480 --> 48:16.220
+sentence is identical,
+
+48:16.480 --> 48:17.320
+but the vocabulary
+
+48:17.320 --> 48:17.860
+shifted.
+
+48:18.320 --> 48:19.220
+And how did the system
+
+48:19.220 --> 48:20.020
+handle the linguistic
+
+48:20.020 --> 48:20.500
+shift?
+
+48:20.940 --> 48:21.900
+It collapsed entirely.
+
+48:21.900 --> 48:23.420
+On the unguided
+
+48:23.420 --> 48:24.520
+processor runs, the
+
+48:24.520 --> 48:25.460
+extraction accuracy
+
+48:25.460 --> 48:26.940
+plummeted to 0%.
+
+48:26.940 --> 48:28.560
+Zero percent?
+
+48:28.760 --> 48:29.660
+Not a single one of
+
+48:29.660 --> 48:30.520
+the reports containing
+
+48:30.520 --> 48:31.380
+withheld forms or
+
+48:31.380 --> 48:32.820
+novel vocabulary was
+
+48:32.820 --> 48:34.000
+translated into logic
+
+48:34.000 --> 48:34.920
+exactly correctly.
+
+48:35.300 --> 48:36.560
+That is a catastrophic
+
+48:36.560 --> 48:37.580
+failure rate.
+
+48:38.140 --> 48:39.480
+So, does that invalidate
+
+48:39.480 --> 48:40.320
+the entire paper?
+
+48:40.780 --> 48:41.800
+Is this beautiful
+
+48:41.800 --> 48:43.040
+auditable logic board
+
+48:43.040 --> 48:44.020
+fundamentally useless
+
+48:44.020 --> 48:44.880
+because it can't
+
+48:44.880 --> 48:46.220
+understand a synonym?
+
+48:46.720 --> 48:47.920
+It doesn't invalidate
+
+48:47.920 --> 48:48.520
+the architecture.
+
+48:48.960 --> 48:50.220
+It pinpoints the exact
+
+48:50.220 --> 48:50.900
+frontier of the
+
+48:50.900 --> 48:51.240
+challenge.
+
+48:52.020 --> 48:52.880
+The researchers
+
+48:52.880 --> 48:54.140
+explicitly noted that
+
+48:54.140 --> 48:55.360
+the logic store itself,
+
+48:55.620 --> 48:56.580
+the structural graph,
+
+48:56.760 --> 48:57.480
+worked perfectly.
+
+48:57.800 --> 48:58.600
+So, the math was
+
+48:58.600 --> 48:58.940
+sound.
+
+48:59.440 --> 49:00.720
+Whenever the AI managed
+
+49:00.720 --> 49:01.700
+to input correct
+
+49:01.700 --> 49:03.060
+records, the
+
+49:03.060 --> 49:03.960
+subsequent mathematical
+
+49:03.960 --> 49:04.720
+reasoning and
+
+49:04.720 --> 49:05.800
+contradiction isolation
+
+49:05.800 --> 49:06.400
+were flawless.
+
+49:07.320 --> 49:08.120
+The failure was
+
+49:08.120 --> 49:09.540
+located entirely in the
+
+49:09.540 --> 49:10.560
+parametric reader
+
+49:10.560 --> 49:11.140
+component.
+
+49:11.700 --> 49:12.320
+The translator.
+
+49:13.060 --> 49:13.280
+Mm-hmm.
+
+49:13.560 --> 49:14.700
+The ability to parse
+
+49:14.700 --> 49:15.960
+the infinite, messy
+
+49:15.960 --> 49:16.900
+variants of natural
+
+49:16.900 --> 49:18.160
+human language into
+
+49:18.160 --> 49:19.200
+rigid mathematical
+
+49:19.200 --> 49:20.100
+propositions is
+
+49:20.100 --> 49:21.160
+incredibly fragile.
+
+49:21.160 --> 49:22.360
+It's like having a
+
+49:22.360 --> 49:23.360
+master mathematician
+
+49:23.360 --> 49:24.260
+who doesn't speak
+
+49:24.260 --> 49:25.000
+fluent English.
+
+49:25.500 --> 49:26.280
+If you hand them the
+
+49:26.280 --> 49:27.460
+exact mathematical
+
+49:27.460 --> 49:28.480
+equation, they solve
+
+49:28.480 --> 49:29.040
+it instantly.
+
+49:29.700 --> 49:30.460
+But if you try to
+
+49:30.460 --> 49:31.680
+explain a word problem
+
+49:31.680 --> 49:32.920
+to them using slang
+
+49:32.920 --> 49:34.560
+or unusual phrasing,
+
+49:34.680 --> 49:35.820
+they misinterpret the
+
+49:35.820 --> 49:37.120
+premise, write down
+
+49:37.120 --> 49:37.840
+the wrong starting
+
+49:37.840 --> 49:39.120
+numbers, and perfectly
+
+49:39.120 --> 49:40.160
+execute a flawed
+
+49:40.160 --> 49:40.640
+equation.
+
+49:40.880 --> 49:41.960
+That isolates the core
+
+49:41.960 --> 49:42.920
+bottleneck beautifully.
+
+49:43.660 --> 49:44.300
+And the researchers
+
+49:44.300 --> 49:45.820
+proved this by iterating.
+
+49:46.040 --> 49:46.840
+How did they fix it?
+
+49:46.840 --> 49:48.060
+When they took the
+
+49:48.060 --> 49:49.040
+reader model and
+
+49:49.040 --> 49:49.920
+fine-tuned its
+
+49:49.920 --> 49:51.080
+training diet to
+
+49:51.080 --> 49:51.980
+include just 25
+
+49:51.980 --> 49:53.260
+different syntactical
+
+49:53.260 --> 49:54.240
+variations of the
+
+49:54.240 --> 49:55.000
+sentence structures,
+
+49:55.640 --> 49:56.740
+its ability to parse
+
+49:56.740 --> 49:58.100
+novel forms shot up
+
+49:58.100 --> 49:59.760
+dramatically, achieving
+
+49:59.760 --> 50:01.460
+98% accuracy on the
+
+50:01.460 --> 50:02.380
+downstream persistence
+
+50:02.380 --> 50:02.820
+logic.
+
+50:03.040 --> 50:04.160
+So the logic engine is
+
+50:04.160 --> 50:04.460
+solved.
+
+50:04.800 --> 50:06.040
+The system just needs a
+
+50:06.040 --> 50:07.340
+vastly more diverse and
+
+50:07.340 --> 50:09.060
+robust linguistic diet to
+
+50:09.060 --> 50:09.900
+interface with the
+
+50:09.900 --> 50:11.100
+messy real world.
+
+50:11.420 --> 50:11.820
+Exactly.
+
+50:11.820 --> 50:13.320
+The first reader
+
+50:13.320 --> 50:14.320
+experiment proves that
+
+50:14.320 --> 50:15.640
+making AI reliably
+
+50:15.640 --> 50:17.260
+revisable isn't a matter
+
+50:17.260 --> 50:17.900
+of throwing more
+
+50:17.900 --> 50:19.040
+compute power at the
+
+50:19.040 --> 50:20.140
+logic engine itself.
+
+50:20.460 --> 50:21.320
+Because the graph is
+
+50:21.320 --> 50:21.980
+already efficient.
+
+50:22.340 --> 50:22.620
+Right.
+
+50:23.020 --> 50:23.640
+The computational
+
+50:23.640 --> 50:24.620
+efficiency of the graph
+
+50:24.620 --> 50:25.200
+is sound.
+
+50:25.660 --> 50:26.780
+The true challenge of
+
+50:26.780 --> 50:27.820
+the next decade will be
+
+50:27.820 --> 50:28.740
+teaching parametric
+
+50:28.740 --> 50:30.180
+models the incredible
+
+50:30.180 --> 50:31.820
+flexibility required to
+
+50:31.820 --> 50:32.600
+act as perfect
+
+50:32.600 --> 50:34.460
+translators between the
+
+50:34.460 --> 50:35.840
+chaos of human
+
+50:35.840 --> 50:37.080
+language and the
+
+50:37.080 --> 50:38.420
+pristine order of the
+
+50:38.420 --> 50:39.360
+justification store.
+
+50:39.820 --> 50:40.720
+Let me take a breath
+
+50:40.720 --> 50:41.640
+and recap the sheer
+
+50:41.640 --> 50:42.800
+scale of the journey we
+
+50:42.800 --> 50:43.320
+just went on.
+
+50:43.380 --> 50:44.640
+It's a lot to process.
+
+50:44.780 --> 50:46.180
+We started by diagnosing
+
+50:46.180 --> 50:47.240
+the illusion of current
+
+50:47.240 --> 50:48.440
+AI competence, the
+
+50:48.440 --> 50:50.340
+massive auto-regressive
+
+50:50.340 --> 50:51.480
+models that act like
+
+50:51.480 --> 50:52.980
+baked cakes, unable to
+
+50:52.980 --> 50:54.260
+unlearn bad flour because
+
+50:54.260 --> 50:55.440
+they lack a discrete
+
+50:55.440 --> 50:56.400
+address for facts.
+
+50:57.120 --> 50:58.220
+We moved to Flyxion
+
+50:58.220 --> 50:59.540
+Solution, the three
+
+50:59.540 --> 51:00.300
+distinct memory
+
+51:00.300 --> 51:01.680
+structures culminating in
+
+51:01.680 --> 51:02.940
+the detective's board of
+
+51:02.940 --> 51:04.080
+the justification store.
+
+51:04.420 --> 51:05.560
+We explored the
+
+51:05.560 --> 51:06.860
+rigorous math of how it
+
+51:06.860 --> 51:07.820
+bounds computational
+
+51:07.820 --> 51:09.240
+costs through locality
+
+51:09.240 --> 51:10.460
+of repair and early
+
+51:10.460 --> 51:10.940
+cutoffs.
+
+51:10.940 --> 51:11.800
+The early cutoffs are
+
+51:11.800 --> 51:12.020
+key.
+
+51:12.020 --> 51:13.160
+We saw how it
+
+51:13.160 --> 51:14.280
+survives contradictions
+
+51:14.280 --> 51:15.360
+without exploding by
+
+51:15.360 --> 51:16.800
+pushing ambiguity to the
+
+51:16.800 --> 51:17.440
+human user.
+
+51:17.900 --> 51:19.500
+We detailed its defenses
+
+51:19.500 --> 51:21.100
+against rumors and AI
+
+51:21.100 --> 51:22.440
+generated hallucinations
+
+51:22.440 --> 51:23.160
+through dependence
+
+51:23.160 --> 51:24.580
+hypotheses and granular
+
+51:24.580 --> 51:25.360
+guard seals.
+
+51:25.620 --> 51:27.140
+We unpacked the internal
+
+51:27.140 --> 51:28.240
+economy of sharded
+
+51:28.240 --> 51:29.820
+caching and we
+
+51:29.820 --> 51:30.820
+envisioned a literal
+
+51:30.820 --> 51:32.840
+explorable topography of
+
+51:32.840 --> 51:33.840
+human knowledge that
+
+51:33.840 --> 51:35.500
+dims and brightens as the
+
+51:35.500 --> 51:36.680
+truth is collaboratively
+
+51:36.680 --> 51:37.100
+refined.
+
+51:37.100 --> 51:38.940
+It represents a profound
+
+51:38.940 --> 51:40.060
+paradigm shift.
+
+51:40.800 --> 51:41.720
+It is the evolution from
+
+51:41.720 --> 51:43.460
+AI acting as a statistical
+
+51:43.460 --> 51:44.820
+parrot that merely
+
+51:44.820 --> 51:46.940
+mimics truth to AI
+
+51:46.940 --> 51:48.160
+operating as a rigorous
+
+51:48.160 --> 51:50.360
+accountable librarian that
+
+51:50.360 --> 51:51.860
+knows exactly why it
+
+51:51.860 --> 51:53.440
+holds every single belief in
+
+51:53.440 --> 51:53.960
+its database.
+
+51:54.440 --> 51:55.360
+Which leaves me with one
+
+51:55.360 --> 51:57.080
+final slightly provocative
+
+51:57.080 --> 51:58.160
+thought for you, the
+
+51:58.160 --> 51:59.100
+listener, to chew on.
+
+51:59.380 --> 51:59.980
+Let's hear it.
+
+52:00.240 --> 52:02.120
+If Flyxion or a lab like
+
+52:02.120 --> 52:03.680
+them successfully scales
+
+52:03.680 --> 52:05.440
+this architecture, if we
+
+52:05.440 --> 52:06.440
+manage to build a machine
+
+52:06.440 --> 52:08.120
+that perfectly tracks the
+
+52:08.120 --> 52:09.240
+lineage of every single
+
+52:09.240 --> 52:11.500
+fact, never succumbs to
+
+52:11.500 --> 52:12.880
+the frequency bias of a
+
+52:12.880 --> 52:13.880
+rumor repeated a million
+
+52:13.880 --> 52:15.720
+times, and instantly
+
+52:15.720 --> 52:17.520
+surgically updates its
+
+52:17.520 --> 52:19.220
+entire worldview the very
+
+52:19.220 --> 52:20.300
+second new empirical
+
+52:20.300 --> 52:22.660
+evidence arrives, will
+
+52:22.660 --> 52:24.080
+that machine end up being
+
+52:24.080 --> 52:24.980
+fundamentally more
+
+52:24.980 --> 52:26.240
+rational than its
+
+52:26.240 --> 52:26.640
+creators?
+
+52:27.380 --> 52:28.920
+And if so, how is it
+
+52:28.920 --> 52:29.800
+going to feel when this
+
+52:29.800 --> 52:30.880
+perfectly logical,
+
+52:31.120 --> 52:32.060
+perfectly accountable
+
+52:32.060 --> 52:33.380
+system has to interface
+
+52:33.380 --> 52:35.060
+every day with the
+
+52:35.060 --> 52:35.940
+beautifully flawed,
+
+52:36.260 --> 52:37.160
+stubborn, emotionally
+
+52:37.160 --> 52:38.220
+driven mess of human
+
+52:38.220 --> 52:38.780
+society?
+
+52:39.100 --> 52:39.760
+That's a great question.
+
+52:39.860 --> 52:40.900
+Will it just look at our
+
+52:40.900 --> 52:42.360
+political debates and our
+
+52:42.360 --> 52:43.800
+social media feeds and
+
+52:43.800 --> 52:44.920
+immediately throw a
+
+52:44.920 --> 52:46.200
+massive system-wide
+
+52:46.200 --> 52:47.860
+disputed status error on
+
+52:47.860 --> 52:48.940
+the entire species?
+
+52:49.620 --> 52:50.820
+That is the ultimate
+
+52:50.820 --> 52:52.040
+societal friction this
+
+52:52.040 --> 52:53.160
+technology will introduce.
+
+52:53.640 --> 52:54.940
+We are actively designing
+
+52:54.940 --> 52:56.180
+machines to hold on to
+
+52:56.180 --> 52:57.900
+the objective truth far
+
+52:57.900 --> 52:58.780
+better than our own
+
+52:58.780 --> 53:00.160
+psychology allows us to.
+
+53:00.860 --> 53:01.900
+We might have to get very
+
+53:01.900 --> 53:02.680
+comfortable with being
+
+53:02.680 --> 53:05.220
+constantly politely corrected
+
+53:05.220 --> 53:06.640
+by our own algorithmic
+
+53:06.640 --> 53:07.300
+detective boards.
+
+53:07.780 --> 53:08.800
+Something to keep in mind
+
+53:08.800 --> 53:09.660
+the next time you find
+
+53:09.660 --> 53:10.780
+yourself arguing with a
+
+53:10.780 --> 53:11.760
+stubborn know-it-all,
+
+53:12.180 --> 53:12.920
+whether they are running
+
+53:12.920 --> 53:14.580
+on biology or silicon,
+
+53:14.980 --> 53:16.520
+thank you for joining us on
+
+53:16.520 --> 53:17.460
+this deep dive into
+
+53:17.460 --> 53:19.040
+Flyxion's architecture of
+
+53:19.040 --> 53:19.340
+repair.
+
+53:20.020 --> 53:20.880
+Keep demanding the
+
+53:20.880 --> 53:21.500
+receipts for your
+
+53:21.500 --> 53:22.960
+knowledge, question the
+
+53:22.960 --> 53:23.660
+source of the next
+
+53:23.660 --> 53:25.100
+fact you read today, and
+
+53:25.100 --> 53:26.140
+we will see you next time.
+
+53:26.140 --> 53:56.120
+We'll see you next time.
+

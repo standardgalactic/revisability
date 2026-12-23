@@ -1,0 +1,1528 @@
+\documentclass[11pt,oneside]{book}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern,microtype}
+\usepackage[margin=1.15in]{geometry}
+\usepackage{amsmath,amssymb,amsthm,mathtools,stmaryrd}
+\usepackage{booktabs,tabularx,float}
+\usepackage[hidelinks]{hyperref}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[chapter]
+\newtheorem{example}[definition]{Example}
+\newtheorem{hypothesis}[definition]{Hypothesis}
+\newtheorem{requirement}{Requirement}[chapter]
+\theoremstyle{plain}
+\newtheorem{proposition}[definition]{Proposition}
+\DeclareMathOperator{\Cl}{Cl}
+\DeclareMathOperator{\Desc}{Desc}
+
+\begin{document}
+\frontmatter
+\begin{titlepage}
+\centering
+\vspace*{2.5cm}
+{\Huge\bfseries Learning and Repair\par}
+\vspace{0.6cm}
+{\Large A Training Paradigm for Revisable Language Models\par}
+\vspace{1.5cm}
+{\large Flyxion\par}
+\vspace{1.0cm}
+{\large December 2026\par}
+\vfill
+
+{\footnotesize
+Copyright \textcopyright{} 2026 Flyxion.\par
+\vspace{0.3em}
+Licensed under the Creative Commons Attribution 4.0
+International License.\par
+\url{https://creativecommons.org/licenses/by/4.0/}\par
+}
+\end{titlepage}
+
+\thispagestyle{empty}
+\vspace*{2cm}
+\begin{center}\bfseries Abstract\end{center}
+\noindent Next-token prediction supplies abundant supervision and produces considerable competence, but it does not say what should change when a piece of evidence turns out to be wrong. In the training paradigm developed here that question is primary. Observations are kept with their sources, conclusions are kept with their justifications, and learned parameters are asked to interpret descriptions and to choose operations. Within the explicit part of such a system, the consequences of a correction can be bounded and recomputed exactly. Within the parametric part they can only be measured. The difference between these two situations shapes the treatment of time, uncertainty, and dependent sources, the reading of language into records, the induction of rules, the memory architecture and its consolidation into parameters, and the specification, curriculum, and experiments, all of which begin with randomly initialised models small enough to train on a single consumer graphics card. A first reader of this size is exact on the sentence forms it was trained on. With many forms in training it carries much of that accuracy to new arrangements of familiar words, unevenly across the two domains tested, and it does not learn what an unfamiliar word asserts.
+
+\vspace{1.5\baselineskip}
+\noindent\textbf{Keywords:} language models; training objectives; belief revision; dependency tracking; provenance; machine unlearning; recurrent computation; structural compression
+\clearpage
+
+\tableofcontents
+\mainmatter
+
+\part{The Problem}
+
+\chapter{The Problem of Correction}
+
+A conventional autoregressive model with parameters $\theta$ assigns to a sequence the probability
+\begin{equation}
+P_\theta(x_1,\ldots,x_n)=\prod_{t=1}^{n}P_\theta(x_t\mid x_{<t}).
+\end{equation}
+The objective is powerful because every document supplies its own labels. It is also silent about dependence. After training, a false sentence in the corpus has contributed to shared weights together with everything else, and there is in general no record from which to read off which other outputs it affected. A later gradient step can change the answer to one question while leaving its consequences in place, or while damaging answers that had nothing to do with it.
+
+The alternative pursued here begins with a different demand. When evidence is withdrawn or replaced, a system should be able to say which conclusions are now unsupported, which survive on other grounds, and which have become undetermined. Language remains a source of supervision and an interface, while the thing to be learned includes the relations that a description expresses and the operations that preserve or alter them.
+
+Let $W$ be a state of affairs, $C$ a set of constraints that it satisfies, and $\epsilon$ the distortion, omission, and ambiguity introduced in describing it. An observation is $X=\Pi(W,C,\epsilon)$ for some rendering process $\Pi$. Interpretation estimates $q_\theta(W,C\mid X)$, which may retain several incompatible candidates, and expression draws from $P_\phi(Y\mid W,C,Q)$, where $Q$ is the question or requested form. This factorisation is a design choice. A next-token model may acquire similar structure internally, and whether the explicit version does better is an experimental matter.
+
+\section{What a Training Paradigm Must Specify}
+
+A training paradigm is more than a network architecture. It fixes what counts as a datum, what the learner is asked to produce from it, what may be altered by a later datum, and what evidence would show that learning has occurred. In the usual arrangement these choices are settled together and mostly silently. The datum is a span of symbols, the product is a distribution over the next symbol, a later datum alters whatever weights the gradient reaches, and the evidence of learning is a fall in prediction loss followed by scores on collections of questions. Each choice has good reasons behind it. Spans of symbols are plentiful, prediction needs no annotator, gradient descent scales, and benchmark questions are cheap to grade. The attention-based transformer made this arrangement efficient enough to dominate the field \cite{vaswani2017}.
+
+The choices made here differ at each point. The datum is an event in a history, in which a source says something, withdraws it, or qualifies it. The product is a structure of records and justifications together with any language requested from it. A later datum alters an identified part of that structure. The evidence of learning includes what the system does after its information has changed. None of these choices forbids next-token prediction, which remains the cheapest known source of linguistic competence and is retained for that purpose. What it loses is its position as the definition of what has been learned.
+
+\section{Three Places for Knowledge}
+
+Knowledge available to a language system can sit in three places, and the difference among them is a difference in what can be done to it afterwards. Knowledge held in parameters is fast to use and generalises in useful and surprising ways, but it has no address. Knowledge held in retrieved text has an address, since a passage can be deleted or replaced, but what a model infers from the passage is formed afresh at each query and is not recorded, so there is no list of the earlier conclusions that rested on a passage now deleted. Knowledge held as records and justifications has an address both for what was said and for what was concluded from it. The price is that something must convert language into records, and that conversion is itself learned and fallible.
+
+The three are not rivals. A working system uses parameters to read and to choose, documents to remember what was actually said, and the store to know what depends on what. The design question is which of the three is authoritative when they disagree. The answer adopted throughout is that documents are authoritative about what was said, the store about what follows from the premises currently accepted, and the parameters about nothing. A parameter-generated answer that contradicts the store is an error to be measured, and a stored premise that misreports its document is an error to be repaired.
+
+\section{Revision Before and After Neural Networks}
+
+The problem is old. The logic of theory change asks how a body of belief should be contracted or revised when new information conflicts with it, and states postulates that a rational operation should satisfy, guided by the principle that as little as possible be given up \cite{alchourron1985}. Truth maintenance systems answer a more mechanical question by recording why each belief is held. Databases maintain derived views under updates. The present proposal inherits from all three. What it adds, if it adds anything, is the requirement that a learned reader and a learned chooser of operations be trained inside an environment where revision happens, and that they be judged by how they behave when it does.
+
+Minimal change deserves care in this setting. A representation that keeps a conclusion after its reasons are gone changes little and is wrong. A representation that discards everything downstream of a change is safe and useless. What is wanted is that exactly the conclusions without remaining support be given up, and the closure constructions that follow achieve this for the explicit part by recomputation, not by any preference among possible revisions. Preference returns only where the premises are inconsistent and one of them must be distrusted, a choice the store can inform but cannot make.
+
+\section{Limits of the Claim}
+
+Nothing here shows that the explicit organisation will produce better language models. It may turn out that reading errors erase the advantage of exact inference, that the structures needed for open text are too varied to be written down, or that a large enough parametric model revises well enough without any of this. The claim is narrower. Where conclusions have recorded reasons, certain things can be guaranteed that otherwise can only be sampled, and it is worth finding out how much of language processing can be brought under that description and at what cost. A negative answer, obtained on small models with controlled data, would also be useful.
+
+\part{Justification}
+
+\chapter{Records, Justifications, and Status}\label{ch:records}
+
+\section{Definitions}
+
+\begin{definition}[Proposition and record]
+A \emph{proposition} is a triple $a=(p,\sigma,\tau)$ of content, scope, and interval of temporal applicability, where the content is a predicate with its arguments, polarity, and modality. An \emph{evidential record} is a tuple $r=(i,a,\rho,w)$ of a persistent identifier $i$, a proposition $a$, provenance $\rho$, and form of warrant $w$, such as observation, derivation, quotation, or stipulation.
+\end{definition}
+
+Provenance gathers who said the thing, where, and who or what read it. Several records may bear on one proposition. In a store, records and propositions are both atoms, and rules lead from an originating record to the proposition it supports, by way of a further atom recording that it was said.
+
+\begin{definition}[Justification store]
+A justification store is a triple $(A,P,J)$: a finite set $A$ of atoms (claims that can be accepted or not), a set $P\subseteq A$ of premises, taken from sources or adopted about them, and a finite set $J$ of rules $B\Rightarrow h$ with body $B\subseteq A$ and head $h\in A$. The accepted set $\Cl(P)$ is the least set containing $P$ and containing $h$ whenever $B\Rightarrow h$ is in $J$ and $B$ is already contained in it.
+\end{definition}
+
+Because $\Cl(P)$ is a least set, every accepted atom has a finite derivation from premises. A group of atoms that support only one another is not accepted.
+
+\begin{definition}[Descendants]
+For $S\subseteq A$, $\Desc(S)$ is the least set containing $S$ and containing $h$ whenever some rule $B\Rightarrow h$ in $J$ has $B$ meeting it.
+\end{definition}
+
+\section{Locality of Repair}
+
+\begin{proposition}
+Let $P'$ be obtained from $P$ by changing the premise status of the atoms in $\Delta$, with $J$ fixed. Then $\Cl(P)$ and $\Cl(P')$ agree on every atom outside $\Desc(\Delta)$.
+\end{proposition}
+\begin{proof}
+Let $a\notin\Desc(\Delta)$ with $a\in\Cl(P)$, and take a finite derivation of $a$. If any atom used in the derivation lay in $\Desc(\Delta)$, then following the rules of the derivation upward would place $a$ in $\Desc(\Delta)$. Hence no atom used belongs to $\Delta$, every premise used is also in $P'$, and the same derivation shows $a\in\Cl(P')$. Exchanging $P$ and $P'$ gives the converse.
+\end{proof}
+
+The proposition bounds where a change can reach. It does not say that everything within reach changes, since an atom may keep another derivation. To repair, one discards acceptance for all atoms in $\Desc(\Delta)$ and recomputes the least closure there, holding the status of outside atoms fixed. Merely counting the remaining supports is insufficient when rules form cycles. The general problem of maintaining beliefs with their justifications is the subject of truth maintenance systems \cite{doyle1979,dekleer1986}.
+
+Nothing in the proposition concerns neural parameters. It holds for the store alone, and only for rules that are monotone. Defaults and exceptions, under which adding a premise can remove a conclusion, require a different closure, built level by level.
+
+\section{Supports and Copies}
+
+The descendant bound locates what may need reconsideration. Which conclusions survive is decided by their supports. For a proposition $a$, let $\mathcal S(a)$ be the family of sets $S\subseteq P$ that are minimal under inclusion with $a\in\Cl(S)$.
+
+\begin{proposition}
+For every withdrawal $\Delta\subseteq P$, $a\in\Cl(P\setminus\Delta)$ if and only if some $S\in\mathcal S(a)$ is disjoint from $\Delta$.
+\end{proposition}
+\begin{proof}
+If such an $S$ exists, it lies in $P\setminus\Delta$, and closure is monotone. Conversely, if $a\in\Cl(P\setminus\Delta)$, the finite set $P\setminus\Delta$ has a minimal subset that still derives $a$, which belongs to $\mathcal S(a)$.
+\end{proof}
+
+Supports of this kind are the labels of assumption-based truth maintenance \cite{dekleer1986} and are closely related to the study of data provenance \cite{buneman2001,green2007}. Their number can grow exponentially with the size of the store, so a system must share substructure, compute them on demand, or approximate them. They also describe withdrawal only from a given $P$. New premises create new supports.
+
+Copies require care. If record $r_2$ reproduces record $r_1$ and each is entered as a premise with its own rule to $a$, then $\mathcal S(a)$ contains $\{r_1\}$ and $\{r_2\}$, and the copy passes for independent evidence: withdrawing $r_1$ leaves $a$ accepted. A record known to be derivative is therefore stored with a link to its source and given no rule of its own to $a$. Where dependence is unknown, independence is an assumption and should be recorded as one.
+
+\section{Entailment, Refutation, and Suspension}
+
+Take events at distinct times and premises of the form $x<y$. A query $x<y$ is \emph{entailed} if it lies in the transitive closure of the premises, \emph{refuted} if $y<x$ does, and \emph{undetermined} if neither does. The premises are \emph{inconsistent} if the closure contains both.
+
+\begin{example}
+From $A<B$, $B<C$, and $C<D$ the query $A<D$ is entailed. Replace $B<C$ by $C<B$. The premises $A<B$, $C<B$, and $C<D$ are consistent, and they order neither $A$ before $D$ nor $D$ before $A$. The former conclusion has lost its support without becoming false.
+\end{example}
+
+\section{A Worked History}
+
+Consider a small record of building work. A work order states that a window was installed on the third of May. An inspector's note states that the inspection of that wall took place on the tenth. A standing rule of the site holds that trim is fitted only after inspection, and an invoice states that the trim was fitted on the eighth. Let $w$, $i$, and $t$ be the three events. The work order and the inspection note yield the premise $w<i$, the site rule yields $i<t$, and the invoice together with the inspection note yields $t<i$. The premises are now inconsistent. The store does not know which record is mistaken, but it knows exactly which records participate in the contradiction, namely those in the minimal supports of $i<t$ and of $t<i$.
+
+Suppose the invoice date turns out to be the date of payment. The record supporting $t<i$ is withdrawn, the contradiction disappears, and $w<t$ is once again entailed through the inspection. Suppose instead that the inspection note was misdated. Then $w<i$ and $t<i$ both lose support and the contradiction again disappears, while $i<t$ still follows from the site rule. That the window preceded the trim is now entailed only if the dates on the work order and the invoice are themselves entered as premises. The same observations support different repairs depending on which record is distrusted, and a system that had merged the three statements into one summary could perform neither.
+
+\section{Inconsistency Without Explosion}
+
+In classical logic a contradiction entails everything. The closure defined here does not, because it applies only the rules supplied and never infers an arbitrary atom from a pair of opposed ones. Opposition must therefore be declared. A store carries a set of \emph{conflicts}, each a set of atoms that should not be accepted together. A conflict is \emph{active} when all its atoms are accepted. The \emph{culprits} of an active conflict are the premises occurring in minimal supports of its atoms.
+
+\begin{definition}[Resolution]
+A \emph{resolution} of the active conflicts is a set $D$ of premises such that no conflict is active after $D$ is withdrawn. It is \emph{minimal} if no proper subset of it is a resolution.
+\end{definition}
+
+For monotone rules a minimal resolution is a minimal set that meets every minimal support of at least one atom in each conflict. There may be many, and finding a smallest one contains the hitting set problem, which is computationally hard. The store therefore reports conflicts and their culprits, and leaves the choice among resolutions to evidence about the sources. Until a choice is made, a query answered differently by different minimal resolutions is reported as disputed. Disputed is a fourth status beside entailed, refuted, and undetermined, and it carries more information than any of them, since it names what would have to be settled.
+
+\section{Computing the Closure}
+
+For ground rules the least closure can be computed in time linear in the total size of the rules by keeping, for each rule, a count of body atoms not yet accepted, and for each atom a list of the rules in whose bodies it occurs. An accepted atom decrements the counts on its list, and a count reaching zero accepts the head. This is the classical linear procedure for Horn formulae \cite{dowling1984}. Repair uses the same counts restricted to rules whose heads lie among the descendants of the change, counting as already met every body atom that lies outside and is accepted. The cost is linear in the size of the rules that touch the affected region, which may be much larger than the region itself when a rule has many premises.
+
+Rules with variables must first be matched against accepted atoms, and the number of matches can be large. Incremental evaluation matches only those rule instances involving a changed atom. A system must report matching cost separately from propagation cost, since a compact program can hide an enormous number of instances.
+
+\chapter{Defaults, Exceptions, and Intervals}\label{ch:defaults}
+
+\section{Stratified Defaults}
+
+Much of what is asserted in language holds unless something prevents it. A bird is taken to fly until it is known to be a penguin. A \emph{default rule} $B,\ \mathrm{not}\ N\Rightarrow h$ applies when every atom of $B$ is accepted and no atom of $N$ is. A finite set of such rules is \emph{stratified} if each atom can be given a level $\lambda$, a natural number, such that $\lambda(b)\le\lambda(h)$ for $b\in B$ and $\lambda(n)<\lambda(h)$ for $n\in N$. The accepted set is built level by level. At each level it is the least set containing the results of lower levels and the premises of that level and closed under the rules for that level whose exceptions are absent below \cite{apt1988}.
+
+Stratification forbids an exception that depends on the conclusion it defeats. Two rules saying that $p$ holds unless $q$ does, and that $q$ holds unless $p$ does, have no such levels. Default logic and stable model semantics treat such cases by allowing several acceptable sets of conclusions \cite{reiter1980,gelfond1988}, which the present store does not attempt.
+
+\section{What Survives of Locality}
+
+Let $\Desc(\Delta)$ now follow dependence through both $B$ and $N$.
+
+\begin{proposition}
+For stratified rules, changing the premise status of the atoms in $\Delta$ leaves the acceptance of every atom outside $\Desc(\Delta)$ unchanged.
+\end{proposition}
+\begin{proof}
+Argue by induction on the level. Let $a\notin\Desc(\Delta)$ be accepted before the change, and take its derivation at its own level. Every atom in the body of a rule used there, positive or negated, lies outside $\Desc(\Delta)$, for otherwise the head of that rule and then $a$ would lie within it. Premises used are therefore unchanged, and by induction every atom of a lower level that the derivation uses or negates keeps its status. The derivation remains valid. The converse direction is the same argument with the two premise sets exchanged.
+\end{proof}
+
+Repair therefore recomputes the descendants level by level and leaves the rest fixed. The characterisation by minimal supports does not survive. With the rule $b,\ \mathrm{not}\ e\Rightarrow f$ and premises $b$ and $e$, the atom $f$ is not accepted, and withdrawing $e$ makes it accepted: a withdrawal has created a conclusion. A support for a default conclusion must record what has to be absent as well as what has to be present.
+
+\section{Intervals of Applicability}
+
+Let each premise $a$ hold on a half-open interval $[s,e)$, and let the accepted set at time $t$ be computed from the premises holding at $t$.
+
+\begin{proposition}
+The accepted set is constant on every interval between consecutive endpoints.
+\end{proposition}
+\begin{proof}
+No premise begins or ends inside such an interval, so the premise set, and hence its closure, is the same at each instant of it.
+\end{proof}
+
+With $n\ge 1$ premises there are at most $2n-1$ intervals between the first and last endpoints, and outside them no premise holds, so finitely many computations cover every instant. An exception with its own interval suspends a default for that interval only. Scope can be handled in the same way when it names a finite set of contexts. This treatment evaluates each instant by itself. Rules that relate one time to another, such as persistence or delayed effect, require atoms that carry time as an argument.
+
+\section{Specificity and Competing Defaults}
+
+Defaults collide. A bird flies unless it is a penguin, and a penguin equipped with a harness and a kite may fly after all. Stratification expresses such cases by giving the more specific exception its own level: the harness defeats the penguin exception, and the penguin exception defeats the general rule. Each new layer of exception raises the level of what depends on it. The arrangement is explicit, which is its merit, since a reader of the program can see which consideration overrides which, and a change to an exception has a traceable effect.
+
+Where neither of two defaults is more specific, stratification offers no verdict, and it should not. If one source supports the usual view that a person affiliated with a group holds a certain position, and another affiliation supports the opposite usual view, the honest status is disputed. The store represents this by concluding two distinct atoms, one for each line of argument, and declaring them in conflict. No preference is manufactured by the order in which the rules were entered. A requirement that follows for any implementation is that the accepted set be independent of the order of rules and of premises within a level.
+
+\section{Closed and Open Worlds}
+
+Negation as used in a default means that an atom has not been accepted, which is different from knowing that it is false. A timetable is closed in the relevant sense: a train not listed does not run. A diary is open: an unmentioned meal was not thereby skipped. A rule that reads absence as falsity is sound only over a predicate that has been declared closed for a stated source and interval. The declaration is a premise like any other and can be withdrawn. Without it, ``not $N$'' in a default expresses only a licence to proceed until $N$ appears, and the conclusion carries the warrant of a presumption, which should be visible in any answer that depends on it.
+
+\chapter{Change and Persistence}
+
+\section{Two Times}
+
+A record has two temporal aspects that are easily confused. The \emph{time of validity} is when the content is said to hold. The \emph{time of record} is when the system came to have the record. A statement made today about last spring has an old validity and a new record time. Databases have long kept both \cite{snodgrass1985}. A learner needs both for the same reason: the question of what was the case in April is different from the question of what the system believed in April, and only the second explains why a decision taken then was reasonable or not.
+
+The history of events is ordered by record time and is never rewritten. A correction is a later event that changes which premises are accepted, not an edit of the earlier event. The accepted state after the first $k$ events can therefore be reconstructed for any $k$, so long as nothing it depends on has since been forgotten, and an answer can be reported as of any record time about any validity time.
+
+\section{Fluents and Persistence}
+
+A \emph{fluent} is a property that can hold at some times and not at others, such as a door being open. Take time to be discrete. Let $\mathrm{starts}(f,t)$ and $\mathrm{ends}(f,t)$ report that something at time $t$ initiates or terminates the fluent $f$, and let $\mathrm{holds}(f,t)$ be derived by two rules,
+\begin{align}
+\mathrm{starts}(f,t) &\Rightarrow \mathrm{holds}(f,t+1),\\
+\mathrm{holds}(f,t),\ \mathrm{not}\ \mathrm{ends}(f,t) &\Rightarrow \mathrm{holds}(f,t+1).
+\end{align}
+The second rule is the presumption of persistence: things remain as they were unless something changes them. It is a default, and it is stratified because $\mathrm{ends}$ is supplied from below. The arrangement follows the event calculus \cite{kowalski1986}.
+
+The two rules do not by themselves keep a thing in one place. If two standing reports say that an object was moved at the same time to different rooms, both rooms are derived and both persist until a later move. That only one can be true is a conflict in the sense already defined, declared for each object and time, and until evidence settles it the location is disputed for as long as neither report is superseded.
+
+\begin{proposition}
+Suppose no rule derives an atom of an earlier time from an atom of a later time. Then changing premises at times $\tau$ or later leaves the acceptance of every atom of a time earlier than $\tau$ unchanged.
+\end{proposition}
+\begin{proof}
+Every rule leads from atoms to a head of the same or a later time, so every descendant of a changed premise has time at least $\tau$. The locality of repair gives the conclusion.
+\end{proof}
+
+A correction about last week can still change every later day, because persistence carries a state forward indefinitely. The descendant set then has the length of the whole remaining history, yet the actual change is often brief.
+
+\begin{proposition}
+Suppose every rule derives a head at time $t+1$ from atoms at time $t$, or a head at time $t$ from atoms at time $t$. Let $s$ be a time after which no premise has changed. If the accepted atoms at time $s$ are the same before and after a repair, then the accepted atoms at all later times are the same as well.
+\end{proposition}
+\begin{proof}
+The accepted atoms of time $t+1$ are determined by the accepted atoms of time $t$, the premises of time $t+1$, and the rules. Both of the latter are unchanged after $s$, so equality propagates forward by induction.
+\end{proof}
+
+The proposition licenses an \emph{early cutoff}: repair proceeds forward in time and stops when the recomputed state agrees with the old one and no further changed premise lies ahead. A door reported opened on Monday, and in fact opened on Tuesday, differs for one day if it was closed on Wednesday in both accounts.
+
+\section{Effects, Delays, and Intervention}
+
+An action may have effects after a delay, as when a pipe joint that was not sealed shows a stain weeks later. A rule with head at $t+d$ expresses a known delay, and a set of rules over a range of $d$, with a conflict or a default among them, expresses an uncertain one. The early cutoff then requires agreement over a window as long as the longest delay.
+
+Order in time is not causation. A store that records that one event preceded another has not recorded that the first produced the second, and a repair procedure must not treat withdrawal of the earlier event as removing the later one unless a rule says so. Questions about what would have happened had an action been different are questions about intervention, which require a model that distinguishes setting a variable from observing it \cite{pearl2009}. In the store, an intervention is represented by removing every rule whose head is the variable set, asserting the chosen value, and recomputing its descendants. This is done on a copy, since a supposition must never alter the accepted premises.
+
+\section{Generated Worlds of Change}
+
+The corresponding curriculum is a world of rooms, objects, and agents in which doors open, objects move, and reports arrive late and out of order. The generator keeps the true sequence of states and emits descriptions of parts of it. Tasks ask for the state at a named time, the state as the system knew it at an earlier record time, the effect of a late report, and the consequence of a supposed intervention. A model that answers from the most recent sentence will fail on late reports. A model that answers from the order of sentences instead of the order of events will fail on flashbacks. Both failures can be produced on demand and measured separately.
+
+\chapter{Degrees of Belief}
+
+\section{Uncertain Premises}
+
+Sources are not equally reliable and readers are not equally sure. A single accepted set cannot express that one conclusion rests on a signed measurement and another on a half-remembered remark. Attach to each premise $p$ a number $\pi_p\in[0,1]$, and suppose first that the premises are independent. A set $S$ of premises is then the true one with probability $\prod_{p\in S}\pi_p\prod_{p\notin S}(1-\pi_p)$, and the probability of a conclusion is
+\begin{equation}
+\Pr(a)=\sum_{S\subseteq P}[\,a\in\Cl(S)\,]\prod_{p\in S}\pi_p\prod_{p\in P\setminus S}(1-\pi_p).
+\end{equation}
+This is the distribution semantics of probabilistic logic programming \cite{sato1995}. The rules remain exact and only the premises are uncertain. An uncertain rule is handled by the guard device: add to its body a premise that carries the rule's probability, one for the rule as a whole if its validity is a single question, or one for each instance if it succeeds or fails case by case. The two choices give different answers and must not be confused.
+
+\section{Shared Premises}
+
+Probabilities of supports cannot be combined as though the supports were independent. Let $a$ have the two minimal supports $\{s,u\}$ and $\{s,v\}$, with every premise at probability one half. Treating the supports as independent gives $1-(1-\tfrac14)^2=\tfrac{7}{16}$. The correct value requires $s$ and at least one of $u$ and $v$, which is $\tfrac12\cdot\tfrac34=\tfrac38$. The overestimate is the arithmetic form of counting one witness twice.
+
+\begin{proposition}
+For monotone rules and independent premises,
+\begin{equation}
+\max_{S\in\mathcal S(a)}\prod_{p\in S}\pi_p\ \le\ \Pr(a)\ \le\ \min\Bigl(1,\sum_{S\in\mathcal S(a)}\prod_{p\in S}\pi_p\Bigr).
+\end{equation}
+\end{proposition}
+\begin{proof}
+The atom $a$ is accepted exactly when all premises of at least one minimal support are present. The probability of a union of events is at least that of any one of them and at most their sum.
+\end{proof}
+
+Exact evaluation is hard in general: it includes network reliability and belongs to the class of counting problems studied by Valiant \cite{valiant1979}. A system may compile the supports into a shared circuit, use the bounds, or estimate by sampling premise sets and computing closures. Whichever it uses, the answer should carry the method, because a bound, an estimate, and an exact value are different kinds of claim.
+
+\section{Locality and Its Loss}
+
+\begin{proposition}
+If premises are independent and the probabilities of the premises in $\Delta$ are changed, then $\Pr(a)$ is unchanged for every $a\notin\Desc(\Delta)$.
+\end{proposition}
+\begin{proof}
+By the locality of repair, whether $a\in\Cl(S)$ does not depend on the membership in $S$ of any atom of $\Delta$. The corresponding factors therefore sum to one.
+\end{proof}
+
+The result fails as soon as something is observed and the distribution is conditioned on it. Suppose a conclusion that has two possible causes is observed. Both causes become more probable. If one cause is then confirmed, the other falls back, although neither lies downstream of the other. This pattern of explaining away means that in a conditioned model a change can travel upward and sideways. The affected region is the connected part of the dependency graph that is not screened off by what has been observed, and it can be far larger than the descendants. A design must therefore say whether an observed conclusion is treated as a further premise, which preserves locality, or as evidence about its causes, which gives it up in exchange for a better estimate.
+
+\section{Calibration}
+
+A probability that is never compared with outcomes is decoration. A system is \emph{calibrated} on a class of questions if, among answers given probability near $\pi$, the proportion correct is near $\pi$. Proper scoring rules, of which the squared error of Brier is the oldest in common use, reward a forecaster for reporting its actual probabilities \cite{brier1950,gneiting2007}. Calibration is measured separately for the reader, whose probabilities concern what a passage says, for sources, whose probabilities concern whether what is said is so, and for conclusions. A reader may be certain that a passage asserts something that is very unlikely to be true. Multiplying the two numbers is legitimate only when the errors of reading and of assertion are independent, and they often are not, since garbled documents are both harder to read and more likely to be wrong.
+
+Where numbers cannot be justified they should not be invented. The four statuses of entailed, refuted, undetermined, and disputed remain available, and an answer of disputed with its culprits listed is more useful than a probability obtained from priors that no one can defend.
+
+\chapter{Dependence Among Sources}
+
+\section{Lineage}
+
+Most text repeats other text. A claim met a thousand times may have been observed once. Let each record carry a set of \emph{parents}, the records from which it is known to derive, and call a record without parents an \emph{origin}. Quotation, copying, translation, summary, and generation from a prompt containing a record all create parent links. Support for a proposition is computed from origins. A derived record contributes evidence about what its parents said, and, where the derivation is not faithful, a new assertion of its own that must be entered as a new origin with the deriving agent as its source.
+
+\begin{proposition}
+Suppose each faithful derived record supports only an atom that its origin also supports, namely that the content was said. Then, while the origins are active, adding any number of such records leaves the accepted set unchanged apart from the records themselves and the statements of whose words they carry.
+\end{proposition}
+\begin{proof}
+Every head of a rule with a derived record in its body is already accepted on the strength of the origin, so the added rules contribute no new atom.
+\end{proof}
+
+This gives a precise sense to the requirement that data may be uploaded any number of times. Repetition is stored, is available as evidence that something circulated, and adds nothing to the case for its truth.
+
+\section{Losing an Original}
+
+Deleting a document and retracting an assertion are different events. If an original letter is destroyed and a faithful copy survives, what the writer said is still attested, now by the copy. If the writer retracts, every copy still attests that the writer once said it, and none supports its truth. The store separates the two by giving the act of saying its own atom. The original and each faithful copy support that atom, and the atom, under the source's guard, supports the content. Withdrawing a document removes one support of the saying. Retraction withdraws the guard.
+
+\section{Unknown Dependence}
+
+Parent links are often missing. Two accounts may share wording because one copied the other, because both copied a third, because both followed a standard form, or because there are few ways to say the thing.
+
+\begin{proposition}
+Let two histories of production, one in which two records arose independently and one in which the second was copied from the first, yield identical texts and metadata. No function of the stored texts and metadata distinguishes them.
+\end{proposition}
+\begin{proof}
+A function takes equal values on equal arguments.
+\end{proof}
+
+A judgement of dependence is therefore a hypothesis resting on further premises about how likely the coincidence would be. Textual critics infer common descent from shared errors, which independent witnesses are unlikely to make identically \cite{maas1958}. Computational methods find near duplicates efficiently by comparing small signatures of documents \cite{broder1997}, though resemblance so measured establishes neither direction nor descent. The hypothesis that record $r_2$ depends on $r_1$ is entered as its own atom $c_{21}$ with its own warrant. Where the suspected dependence is that $r_2$ restates $r_1$, the attribution of $r_2$ to its own apparent speaker is written as a default with $c_{21}$ as its exception. Accepting the hypothesis removes that independent attribution and gives $r_2$ the voice that $r_1$ carries. Withdrawing the hypothesis restores it. Both directions are ordinary repairs.
+
+\section{Correlated Failure}
+
+Dependence also arises without copying. Records produced by one instrument share its miscalibration, records read by one version of a reader share its faults, and records written by one generative model share whatever it habitually gets wrong. A guard atom for each shared producer allows the common cause to be doubted at once. In the probabilistic treatment the guard is a shared premise, and the arithmetic of shared premises then discounts agreement among its products automatically. Agreement is strong evidence only to the extent that the agreeing parties could have disagreed.
+
+This matters acutely for training data. When a model's outputs re-enter a corpus, later prediction learns from them as though they were observations, and frequency rises without any new contact with the world. A store that records generation as derivation gives such outputs no weight as support. The difficulty that remains is practical: text rarely arrives announcing that it was generated, and undeclared derivation is exactly the case that no function of the text alone can settle.
+
+\section{Requirements}
+
+An implementation keeps every record it receives, records parents where they are declared, proposes dependence only as a withdrawable hypothesis with stated grounds, and reports for each accepted proposition the number of distinct origins and shared producers behind it in place of the number of documents. A reported count of supporting documents without that reduction is treated as a defect.
+
+\chapter{Procedures of Repair}
+
+\section{Indexed Repair}
+
+Keep two indexes, from each atom to the rules in whose bodies it occurs and from each atom to the rules of which it is the head. Treat each body as a set. Given monotone rules, the old accepted set, the new premise set $P'$, and the set $\Delta$ of changed premises, repair proceeds in three steps. First, follow the body index from $\Delta$ to collect $\Desc(\Delta)$. Second, remove every atom of $\Desc(\Delta)$ from the accepted set, and for each rule whose head lies there count the body atoms not now accepted. Third, place on an agenda the atoms of $\Desc(\Delta)$ that are premises in $P'$ or head a rule with count zero; take atoms from the agenda one at a time, accept each that is not yet accepted, decrement the counts of the rules that mention it, and add to the agenda the head of any rule whose count reaches zero.
+
+\begin{proposition}
+The procedure ends with exactly $\Cl(P')$, in time linear in the size of $\Delta$ and of the rules whose heads lie in $\Desc(\Delta)$ or whose bodies meet it.
+\end{proposition}
+\begin{proof}
+Every atom accepted by the procedure is a premise in $P'$ or the head of a rule whose body is accepted, and atoms outside the region keep their correct status by locality, so nothing outside $\Cl(P')$ is accepted. Suppose some atom of $\Cl(P')$ is left out, and choose one with a derivation of least height. It lies in the region. If it is a premise it was placed on the agenda. Otherwise the body of the last rule consists of atoms outside the region, which were accepted from the start, and atoms inside it with lower derivations, which were accepted during the third step and each decremented the count. The count therefore reached zero, a contradiction. For the cost, each region atom is collected once and accepted at most once, and each occurrence of an atom in an affected rule is examined a bounded number of times.
+\end{proof}
+
+Several changes may be repaired together by taking $\Delta$ to be their union. Where their descendants overlap, the shared part is recomputed once.
+
+\section{Stopping Where Nothing Changes}
+
+The procedure discards everything downstream before rebuilding it. A premise that is one of many independent reasons for a widely used conclusion can be withdrawn at the cost of recomputing all that uses the conclusion, although nothing changes. Incremental maintenance of database views faces the same problem and answers it by deleting too much and then rederiving \cite{gupta1993}. Where the dependency graph has no cycles a sharper method is available.
+
+\begin{proposition}
+Suppose no atom depends on itself through any chain of rules. Visit the descendants of $\Delta$ in an order that places body atoms before heads, recomputing an atom only if it is in $\Delta$ or some body atom of one of its rules has changed status. The result is $\Cl(P')$.
+\end{proposition}
+\begin{proof}
+The status of an atom is determined by whether it is a premise and by the statuses of the atoms in the bodies of its rules. Induct along the order. If none of these has changed, the old status is correct. Otherwise it is recomputed from statuses already correct.
+\end{proof}
+
+With cycles the argument fails, since two atoms can each appear unchanged because the other does. Group mutually dependent atoms into strongly connected components, which form an acyclic graph. Visit components in order, recompute a component from its least closure when one of its members is in $\Delta$ or anything entering it has changed, and pass the change onward only if some member's status differs. The number of atoms actually recomputed, and not only the size of the descendant set, is then the quantity to report.
+
+Three sizes describe one repair: the number of atoms in $\Desc(\Delta)$, the number $N$ actually recomputed, and the number in the set $B$ of atoms whose status changed. They satisfy $|B|\leq N\leq|\Desc(\Delta)|$. The ratio $|\Desc(\Delta)|/|B|$ shows how far the graph overstates the consequences of a change, but it does not show how much a better method could save, because the early cutoff already stops short of much of that region without any learning. What remains is the gap between $N$ and $|B|$, and not all of it can be removed, since establishing that a conclusion survives the loss of one support requires examining another. Changes for which $B$ is empty are reported separately. They cost work and alter no answer, and no ratio is defined for them.
+
+\section{Strata and Time}
+
+For stratified rules the second and third steps are performed one level at a time in ascending order, over the whole descendant set computed through positive and negated atoms together. A rule is admitted to the counting at its level only if none of its negated atoms is accepted, a question already settled because those atoms lie lower. The correctness argument applies level by level. An atom may pass from rejected to accepted as a result of a withdrawal, so the change handed to later stages is the symmetric difference and not a set of deletions.
+
+For persistent fluents, time supplies the order. Recompute the states forward from the earliest changed time and apply the early cutoff. Store with each interval of constant state its endpoints, so that an unchanged stretch of a million instants costs one entry. A correction that moves an event splits or joins at most the intervals near it unless its consequences differ.
+
+\section{Contradictions}
+
+With monotone rules, a set $D'$ of premises is a resolution exactly when every active conflict has a member $a$ such that $D'$ meets every support of $a$. Minimal resolutions are thus minimal hitting sets of a family built from supports, the construction familiar from the theory of diagnosis \cite{reiter1987}. Enumeration proceeds by taking an active conflict and one surviving support of each of its members, branching on which premise in the union of those supports to withdraw, repairing, and repeating until no conflict is active, then discarding any result that contains another. Every minimal resolution is reached, since it must defeat all the supports of some member, including the one chosen for it. Conflicts that share no premise in their supports can be resolved independently, and their resolutions combined without being listed as a product.
+
+Enumeration can be stopped early with a one-sided guarantee. Two minimal resolutions that give a query different statuses prove it disputed. Agreement among those found so far proves nothing about those not found. An answer based on a partial enumeration therefore reports either \emph{disputed}, with its two witnesses, or a status marked as unverified. With defaults the hitting set construction no longer applies, since withdrawal can create conclusions, and resolutions must be searched for and checked directly.
+
+\section{Interruption and Audit}
+
+Before the second step the descendant set is marked, and queries on marked atoms report that repair is in progress. The mark is removed when the third step ends. An interrupted repair is restarted from the marked set, which is safe because the procedure discards whatever partial result the region holds. At intervals an audit recomputes the closure from the premises alone and compares. A difference is a defect in the implementation, to be reported with the shortest sequence of events that reproduces it.
+
+\part{Learning}
+
+\chapter{Transformations as Objects of Learning}
+
+A relation such as $a+b=c$ can be presented in many surface forms. It is useful to separate two kinds of operation on them. A \emph{symmetry} maps one instance of the relation to another; exchanging $a$ and $b$ is an example. A \emph{solving operation} recovers a withheld argument from the others, as in $(b,c)\mapsto c-b$. On a complete and correct triple, replacing $a$ by $c-b$ changes nothing, so it trains no capability unless $a$ is hidden.
+
+The same separation applies to language. ``The window was installed before the inspection'' and ``the inspection took place after the window was installed'' express one temporal constraint. ``The inspection took place before the window was installed'' reverses it while sharing most of its words. An operation on representations can therefore preserve a relation, change it, discard information, or add a commitment that the evidence does not support, and each of the four calls for its own test cases. Failing to establish that a treatment works is, for instance, a different claim from establishing that it does not.
+
+\begin{definition}[Operational state and admissible action]
+Let $Z$ be a structured state, $T(Z,a)$ the state produced by operation $a$, and $H$ the set of hard constraints. The admissible operations are those $a$ for which $T(Z,a)$ satisfies every constraint in $H$. A policy $\pi_\theta(a\mid Z)$ is restricted to them.
+\end{definition}
+
+Where rules are exact, as in the reduction of $((2+3)(4+1))$ to $25$, admissibility is checked deterministically and each reduction is logged with the structure it consumed and the result it produced. For open language it must often be estimated, and an estimated constraint is no longer a hard one. A provisional reading is stored as a revisable addition beside the evidence, never as a replacement for it. An explanation generated afterwards counts as a report of the computation only if it can be checked against this log.
+
+\section{A Typology of Operations}
+
+Let each representation $u$ in a language have a set $\llbracket u\rrbracket$ of the situations it permits. An operation $f$ on representations can then be classified by what it does to that set. It is \emph{preserving} if $\llbracket f(u)\rrbracket=\llbracket u\rrbracket$, \emph{weakening} if $\llbracket f(u)\rrbracket$ strictly contains $\llbracket u\rrbracket$, \emph{strengthening} if it is strictly contained, and \emph{displacing} otherwise. Paraphrase and faithful translation should be preserving. Summary is normally weakening, which is acceptable when declared. Strengthening adds a commitment and needs a warrant of its own. Displacing operations are corrections or errors, according to the evidence.
+
+The typology gives training data for distinctions that resemblance does not capture. From one situation a generator renders a statement, then a preserving variant with different words and order, a weakening that drops a qualifier, a strengthening that turns ``may'' into ``does'', and a displacement that exchanges two participants. The learner is asked to name the relation between pairs. Surface similarity is deliberately made uninformative: the preserving variant is often lexically remote and the displacement often differs by a single word. In open language the sets $\llbracket u\rrbracket$ are not available, and judgements of the four relations are themselves uncertain readings.
+
+\section{Reductions and Their Histories}
+
+Computation on structured representations proceeds by replacing a part with a simpler part. For the arithmetic expression $((2+3)(4+1))$ either inner sum may be reduced first, and both orders end at $25$. A system of rewriting rules is \emph{confluent} if any two reduction sequences from one term can be continued to a common term, and \emph{terminating} if no sequence is infinite. Termination together with confluence of single diverging steps gives confluence of whole sequences, a classical lemma of Newman \cite{newman1942}, and then every term has one normal form.
+
+For such systems the choice of order affects cost and history but not result. This is a useful property for a learned policy, since the policy can be judged on the length of the reductions it chooses while correctness is guaranteed by the rules. It is also a property that language generally lacks: resolving an ambiguous pronoun before or after resolving a tense can lead to different readings. The operation log therefore records order, and where operations do not commute it records both branches as alternatives.
+
+\section{The Spherepop Operational Layer}
+
+The operational layer takes its form from Spherepop, in which expressions are nested regions and evaluation consists of resolving, or popping, a region whose contents are ready. What the present system requires of that layer can be stated independently of notation. A \emph{region} has contents, which are atoms or further regions, an operator, and a state that is open, provisionally resolved, or committed. A \emph{pop} is applicable when the operator's arguments are resolved and the hard constraints admit the result. It records the region, the arguments consumed, the rule used, the result, and the pops that it newly enables.
+
+A provisional pop writes its result beside the region and leaves the region intact. A commitment marks the result as available to further operations without reconsidering the alternatives. Commitments are irreversible in the log, in the sense that the record of having committed is never erased, while their effects in the store remain revisable through the guard of the rule or premise involved. The distinction matters for accountability. One can later ask what the system concluded, on what grounds, and when it stopped considering the alternatives, even after the conclusion has been withdrawn.
+
+\section{Learning a Policy}
+
+A policy $\pi_\theta(a\mid Z)$ chooses among applicable pops. It can be trained by imitation of shortest reductions found by exhaustive search on small problems, then tested on larger ones where search is infeasible but results remain checkable. Three costs are reported: the number of pops, the matching and scoring work spent to select them, and the number of commitments later reversed. A policy that commits early is cheap until a correction arrives. Training on histories that contain corrections is intended to teach when to keep alternatives open.
+
+\chapter{Reading Language into the Store}\label{ch:reading}
+
+A justification store can repair its conclusions exactly and still be wrong about what a sentence said. Every guarantee about closure is conditional on the premises, and in a language model the premises must be read from text.
+
+\section{Readings}
+
+\begin{definition}[Reader]
+A \emph{reader} with parameters $\theta$ assigns to a passage $x$ a probability distribution $q_\theta(S\mid x)$ over finite sets $S$ of records, each record pointing to the span of $x$ from which it was read. Each candidate $S$ is a \emph{reading}. The empty reading is allowed.
+\end{definition}
+
+The probability that a query $a$ is accepted, given a passage and the premises $P$ already held, is
+\begin{equation}
+\Pr(a\mid x,P)=\sum_{S}q_\theta(S\mid x)\,[\,a\in\Cl(P\cup S)\,],
+\end{equation}
+where the bracket is one when the statement holds and zero otherwise. The sum runs over whole readings and cannot in general be recovered from the probabilities of single records.
+
+\begin{example}
+Let one reader give probability one half each to the reading $\{x<y,\;y<z\}$ and to the empty reading. Let another read each of the two records independently with probability one half. Each record has the same probability under both readers, yet $x<z$ is accepted with probability $1/2$ under the first and $1/4$ under the second.
+\end{example}
+
+The sum may have exponentially many terms. Keeping a few probable readings, or compiling the dependence into a circuit, are approximations or exploitations of structure, and neural probabilistic logic programming offers methods of this kind \cite{manhaeve2018}. A reading that separates who asserts from what is asserted is also required: ``the report denies that the bridge is safe'' yields a record of a denial by the report, and no record that the bridge is unsafe.
+
+\section{Errors at Depth}
+
+\begin{proposition}
+Let the rules be monotone, $P$ the correct premises, and $\hat P$ those read. If $\hat P$ contains some $S\in\mathcal S(a)$, then $a$ is accepted. If $\hat P\subseteq P$ and $a\notin\Cl(P)$, then $a$ is not accepted. Consequently, if $a$ has a support of $d$ premises and each is missed with probability at most $\epsilon$, then $a$ is missed with probability at most $d\epsilon$.
+\end{proposition}
+\begin{proof}
+The first two claims follow from monotonicity of closure. For the third, $a$ can be missed only if some premise of the support is missed, and the union of those events has probability at most $d\epsilon$. No independence is needed.
+\end{proof}
+
+If the errors are independent and the support is the only one, then all $d$ premises are read with probability $(1-\epsilon)^d$. An error rate of one in a hundred leaves a chain of one hundred steps intact only about $37$ per cent of the time. Rules that are correct at every depth therefore do not give a system that is correct at every depth. Redundant independent supports help, while errors that share a cause help much less than their number suggests. End-to-end models must be compared with the structured system on whole answers, with reading included.
+
+\section{What Answers Can Teach}
+
+Where passages are generated from known premises, the reader can be trained directly on the correct records. Elsewhere only answers to questions may be available, and the reader is then trained on the probability of the answer, summed over readings. Semantic parsing has been learned from annotated logical forms \cite{zettlemoyer2005} and, under weak supervision of this kind, from answers alone \cite{liang2011}.
+
+\begin{proposition}
+If two readings give states that are revisionally equivalent, no supervision consisting only of answers after event sequences can distinguish them.
+\end{proposition}
+\begin{proof}
+Such supervision is a function of the answers after event sequences, which by definition coincide.
+\end{proof}
+
+The useful direction is that events enlarge what answers can separate. A passage states that $A$ preceded $B$, and a second that $B$ preceded $C$. One reader records $A<B$ from the first passage and $B<C$ from the second. Another does the same and also records $A<C$ as though the second passage had stated it. Present answers agree. After the first passage is withdrawn, the second reader still answers that $A$ preceded $C$, and the difference is exposed. Questions asked after corrections thus supervise provenance, which questions asked once cannot.
+
+\section{Errors of the Reader}
+
+A single misreading is repaired by withdrawing its record. A systematic misreading is evidence about the reader, and hence about everything that reader produced. Give each version $v$ of the reader a guard premise $g_v$ and attach it to the rule by which each of its records supports a proposition. Distrusting the version is then the change $\Delta=\{g_v\}$, and the locality proposition bounds the conclusions to be reconsidered. The documents are retained, so a corrected reader can read them again. A single demonstrated fault can in this way reach across the whole store. Finer guards, for a construction, a language, or a kind of source, confine the doubt where the evidence about the fault is specific enough to justify it.
+
+\section{Signs of a Reading Error}
+
+A reading error is a difference between what a span says and what the records read from it say. It may add a record, omit one, or alter a field. Several events give evidence of one. An active conflict shows that some premise or some rule among its supports is wrong. A second reader, trained separately, may extract different records from the same span. A check may ask, of one record and its span alone, whether the span licenses every field. A later passage or a person may correct an answer. None of these locates the fault by itself, and the last three can be mistaken, so each is stored as a record with its own source, open to withdrawal like any other.
+
+Some errors give no sign. An omitted record raises no conflict, and an invented record that agrees with everything else raises none either. Silence is therefore no measure of accuracy, which can be estimated only by checking records chosen for the purpose.
+
+\section{Tracing a Wrong Answer}
+
+Suppose a proposition $a$ is accepted and is found to be false.
+
+\begin{proposition}
+If the rules are monotone and every rule instance preserves truth, then every support of $a$ contains a false premise. A set of premises whose withdrawal removes $a$ must meet every support of $a$, and checking a single support suffices to find at least one fault.
+\end{proposition}
+\begin{proof}
+Truth is preserved along any derivation, so a support consisting only of true premises would make $a$ true. The second claim is the definition of a support applied to monotone closure.
+\end{proof}
+
+The hypothesis on rules matters, and it gives three places where the fault can lie. If a rule instance leads from true atoms to a false one, the \emph{rule} is at fault. If a premise is false but its span does say it, the \emph{source} is at fault. If the span does not say it, the \emph{reader} is at fault, and this includes a wrong coreference record that joins two entities the text keeps apart. Each verdict withdraws a different guard. Treating a source's mistake as a reader's mistake would distrust thousands of sound records, and treating a reader's mistake as a source's would blame a document for what it never said.
+
+Premises need not be checked in the order in which they were used.
+
+\begin{proposition}
+Suppose exactly one of the premises $p_1,\ldots,p_d$ of a support is false, that it is $p_i$ with probability $\pi_i$, and that checking $p_i$ costs $c_i>0$ and is decisive. If checking continues until the false premise has been examined, expected cost is least when premises are checked in decreasing order of $\pi_i/c_i$.
+\end{proposition}
+\begin{proof}
+Exchange two premises $p_i$ and $p_k$ that are adjacent in an order, with $p_i$ first. Costs change only when one of the two is the false one. Placing $p_i$ first adds $\pi_k c_i$ to the expectation from the pair, and placing $p_k$ first adds $\pi_i c_k$. The first is no larger exactly when $\pi_i/c_i\ge\pi_k/c_k$. An order with no adjacent pair that can be improved is sorted by this ratio.
+\end{proof}
+
+The assumption of a single fault is a convenience, and the order remains a sensible heuristic without it. The probabilities come from the reader's calibration and from the record of past checks by construction and kind of source. A rarely wrong premise that is cheap to check may properly be examined before a doubtful one that requires finding a paper original.
+
+\section{Tracing a Missing Answer}
+
+A proposition that should be accepted and is not has no support to examine. The search runs backward from it instead. A \emph{near support} of $a$ is a set of accepted atoms together with one unaccepted atom $m$ such that accepting $m$ would make $a$ accepted through them. Each near support names a candidate omission. The spans that mention the arguments of $m$ are retrieved and read again, by a second reader where one exists. If a span states $m$, a record was omitted. If a span states it in a form the schema cannot express, the fault lies in the schema. If no span states it, the expectation was mistaken, or the evidence is not in the archive, and the answer remains undetermined. A search for omissions may add a record only from a span that states it. The fact that a record would complete a derivation is never a reason to read it into a passage.
+
+\section{From One Fault to a Class of Faults}
+
+A confirmed fault raises the question of what else shares its cause. The candidates are the records of the same reader version from the same construction, language, or kind of source. A sample of them, drawn uniformly, is checked against its spans. If $n$ independent draws show no error, an error rate above $\delta$ would have produced that outcome with probability less than $(1-\delta)^n$, so that at the five per cent level the rate is bounded by about $3/n$. Three hundred clean checks support a bound of one per cent, and support nothing about constructions that were not sampled. Records examined because they took part in a conflict are not a uniform sample and must be counted separately.
+
+When the sample shows that a class is unreliable, its guard is withdrawn, the conclusions depending on it are repaired, and its spans are read again. The finding is kept with the version: which construction failed, on what evidence, and which answers changed. Those cases join the reader's tests, so that a later version is examined on exactly what an earlier one got wrong.
+
+\section{Tests of Reading}
+
+Generated passages begin with templates and proceed to constructions withheld from training: passives, inversions, pronouns, negation, attribution, and reports in a second language. A reader that succeeds only on familiar templates has learned the generator. Recurrent sequence-to-sequence models have been shown to fail at recombining parts they have mastered separately \cite{lake2018}. Scores report the fraction of passages read exactly, the rates of missed and invented records, the fraction on which the reader abstains, the calibration of its probabilities, and answer accuracy by depth.
+
+\begin{hypothesis}
+At equal parameter count and equal data, a reader trained with questions asked after withdrawals attributes records to passages more accurately than one trained with the same number of questions asked only once.
+\end{hypothesis}
+
+\section{Specification of a Reading}
+
+A reader's output is constrained by a schema. Each record names a predicate drawn from an inventory, its arguments, a polarity, a modality such as asserted, possible, required, or hypothetical, the party to whom the content is attributed, a scope, an interval of validity, and the span of text that licenses each field. Arguments are either spans naming entities or references to other records, which permits reports about reports. Coreference between two mentions is itself a record with a span and a warrant, so that a mistaken identification can be withdrawn without rereading anything else. Fields the passage does not determine are left open. A reader must never fill an open field with the most frequent value.
+
+The span requirement is a restraint on invention. A record that cannot point to text is either an inference, which belongs to a rule and not to the reader, or a fabrication. The restraint is not sufficient, since a span can be cited for content it does not contain, but it makes each record checkable by someone who has only the document.
+
+\section{Passages That Test the Schema}
+
+Take the sentence ``Before leaving, the plumber said the valve might have been closed by the tenant.'' A correct reading attributes to the plumber a statement, made before the plumber left, that it is possible that the tenant closed the valve at some earlier time. It does not assert that the valve was closed, that the tenant closed it, or that anyone saw it done. A reader that emits ``the tenant closed the valve'' has made three strengthening errors at once: it dropped the attribution, dropped the modality, and turned a possibility into an event.
+
+Take next ``No one who had checked the gauge reported a fault.'' This is compatible with no one having checked the gauge. A reading that asserts that the gauge was checked and found sound has added an existence claim. Quantifiers, negation, and scope are where fluent readers most often strengthen, and the curriculum generates them systematically with paired questions whose answers differ only in scope.
+
+\section{Architecture and Objective of the Reader}
+
+The smallest reader is a byte-level encoder followed by a decoder that emits records field by field, choosing spans by pointing to positions in the input. Its training loss on generated passages is the negative log probability of the true set of records under a fixed canonical order, with entity identifiers renumbered by first mention so that arbitrary names carry no information. Where several readings are correct because the passage is ambiguous, the loss uses the total probability of the correct set of readings and adds a penalty when the reader concentrates on one of them.
+
+A second stage proposes several candidate readings and scores them against the premises already held. This gives context its proper influence, since what is known can favour one reading of a pronoun, and its proper danger, since a reader that prefers readings consistent with its beliefs cannot be told that it is wrong. The score from context is therefore stored separately from the score from the passage, and a passage whose best reading conflicts with held premises raises a conflict instead of being quietly reinterpreted.
+
+\section{Abstention and Deferred Reading}
+
+A reader may abstain, leaving a passage stored but unread. Abstention has a cost in recall and a value in precision, and the trade is reported as a curve across thresholds. An abstained passage is not lost. It remains in documentary memory with its address and can be read when a query makes it relevant, when a better reader is available, or when a person supplies the missing context. Reading can thus be lazy, and the store can be far smaller than the archive. The corresponding danger is that an unread passage cannot raise a conflict. An answer should say when retrieved but unread material bears on it.
+
+\chapter{Induction of Rules}
+
+\section{Programs and Worlds}
+
+A justification store takes its rules as given. A learner must usually find them. An \emph{atom} is now a predicate applied to terms, each term being a variable or a constant, and a \emph{ground} atom contains no variables. A \emph{rule} $B\Rightarrow h$ has a finite set of atoms $B$ as body and an atom $h$ as head. It is \emph{safe} if every variable of $h$ occurs in $B$. A \emph{program} $R$ is a finite set of safe rules without constants, and a \emph{substitution} $\sigma$ replaces variables by constants. For a finite set $E$ of ground atoms, $\Cl_R(E)$ is the least set containing $E$ and containing $\sigma h$ whenever $B\Rightarrow h$ is in $R$ and $\sigma B$ is already contained in it. A \emph{world} is such a set $E$ together with queries labelled by whether a target program $R^\ast$ derives them from $E$. A query that is not derived is not thereby false.
+
+\section{What Examples Determine}
+
+Derived queries alone cannot fix a program. If $R$ derives every positive example, so does any program containing $R$, including one that relates everything to everything. Underived queries are needed to reject excess, and even then agreement on a sample is compatible with disagreement elsewhere.
+
+\begin{example}
+Let $b(x,y)$ abbreviate ``$x$ is before $y$''. The target may consist of the single rule $b(x,y),b(y,z)\Rightarrow b(x,z)$. A rival can list, for each length $n\le k$, a rule that concludes $b(x_0,x_n)$ from a chain of $n$ steps. The two agree on every world whose premises contain at most $k$ steps, and they differ on a chain of $k+1$.
+\end{example}
+
+Testing at unseen depth separates these programs, and so does description length, since the rival grows with $k$. Among programs that fit the labels, the learner therefore prefers a small value of $L(R)+L(D\mid R)$, where mislabelled or exceptional cases are paid for in the second term.
+
+\section{Exact Verification}
+
+\begin{definition}[Uniform containment]
+A program $R$ is \emph{uniformly contained} in $R'$ if $\Cl_R(E)\subseteq\Cl_{R'}(E)$ for every finite set $E$ of ground atoms, including atoms of predicates that the rules themselves derive. The two are \emph{uniformly equivalent} if each is uniformly contained in the other.
+\end{definition}
+
+For a rule $r=(B\Rightarrow h)$, let $\theta_r$ send its distinct variables to distinct new constants.
+
+\begin{proposition}
+$R$ is uniformly contained in $R'$ if and only if $\theta_r h\in\Cl_{R'}(\theta_r B)$ for every rule $r=(B\Rightarrow h)$ of $R$.
+\end{proposition}
+\begin{proof}
+Necessity follows by taking $E=\theta_rB$, since $R$ derives $\theta_rh$ from it. For sufficiency, argue by induction on derivations in $R$. Suppose $r$ is applied with substitution $\sigma$ and every atom of $\sigma B$ already lies in $\Cl_{R'}(E)$. The map taking each constant $\theta_r x$ to $\sigma x$ carries $\theta_rB$ into $\Cl_{R'}(E)$. Rules contain no constants, so renaming the constants in a derivation gives another derivation. The derivation of $\theta_rh$ from $\theta_rB$ in $R'$ is thereby carried to a derivation of $\sigma h$ from atoms of $\Cl_{R'}(E)$.
+\end{proof}
+
+A learned symbolic program can thus be checked against the generator with one test per rule in each direction, and a program that passes is correct at every depth. The criterion is classical \cite{chandra1977,sagiv1987}. It is stronger than agreement on databases that contain only input predicates, a weaker relation that is undecidable in general \cite{shmueli1993}. A rule stored implicitly in network weights admits no such test, and its behaviour at depth remains a matter of sampling.
+
+\section{Search and Its Costs}
+
+With $m$ binary predicates and rules restricted to the chain form $p(x,y),q(y,z)\Rightarrow s(x,z)$, there are $m^3$ candidate rules and $2^{m^3}$ programs. Four predicates already give $64$ rules and about $1.8\times10^{19}$ programs. A practical learner tests rules singly, discards any that derives an underived query, assembles the survivors, checks the assembled program again because rules can err jointly, and removes redundant ones. Inductive logic programming has studied such search for decades \cite{muggleton1991}, and differentiable relaxations of it exist \cite{rocktaschel2017,evans2018}. A neural policy earns its place if it finds good programs after examining fewer candidates than systematic search.
+
+\section{Induced Rules as Claims}
+
+An induced rule is a claim whose warrant is induction and whose provenance is the set of worlds that selected it. It can be withdrawn. Give each rule $r$ a guard atom $g_r$, accepted as a premise, and add $g_r$ to the body of every instance of $r$. Withdrawing the rule is then a change of premise, and locality of repair applies with $\Delta=\{g_r\}$. The bound is exact and may be large. A mistaken fact usually reaches a small neighbourhood, while a mistaken general rule reaches every conclusion that used it, which is why evidence for a rule should be held to a higher standard as more comes to depend on it.
+
+\begin{hypothesis}
+A learner that proposes explicit rules and verifies them on generated worlds will hold its accuracy at depths beyond training more reliably than a parameter-matched transformer.
+\end{hypothesis}
+
+The first test uses parent, ancestor, sibling, and ordering relations, trains on derivations of depth at most three, and evaluates at depths four to twenty. Systematic enumeration is the baseline, and at this scale it is expected to succeed. The informative comparison is how the cost of enumeration and of the neural policy grow with the number of predicates.
+
+\section{Noise and the Price of an Exception}
+
+Real examples contain mistakes, and a learner that demands perfect fit will write a new rule for each. Description length supplies a discipline. Let a program cost $L(R)$ bits and let each disagreement between the program's answers and the labels cost the bits needed to name the exceptional query. A candidate rule is worth adding when the exceptions it removes cost more to list than the rule costs to state, net of those it creates. With few examples short programs with several exceptions win; as examples accumulate a genuine regularity pays for itself \cite{rissanen1978}. The choice of coding scheme affects where the threshold falls, so it is fixed before the data are seen and reported with the results.
+
+A listed exception differs from a default's exception. The first records that the program is wrong about a case, perhaps because the label is wrong. The second states a condition under which the rule does not apply. Promoting a cluster of listed exceptions into a condition is a further act of induction and is tested like any other rule.
+
+\section{Inventing Predicates}
+
+A program can only be as compact as its vocabulary allows. With parent facts alone, relations between cousins require long rules; with an invented predicate for sibling they become short. Predicate invention introduces a symbol defined by rules of its own, accepted when the total description shrinks. The invented symbol has no name in the data, and any name a language model later gives it is a hypothesis about its meaning. It is evaluated by its extension and by its usefulness in further induction, not by the plausibility of its label. Invention is the point at which the learner acquires a representation and not only a procedure, and it is where exhaustive search fails soonest, which makes it a natural place for a learned proposer.
+
+\section{Proposer and Verifier}
+
+The general pattern is a learned component that proposes and an exact component that checks. A network suggests rules from a sample of worlds, the checker evaluates each against held-out worlds, and counterexamples are returned to the proposer as further training data. The pattern keeps the guarantee where it can be had. A wrong proposal wastes computation and corrupts nothing. Against a known generator the check is complete, by the uniform containment test. Against natural data it is only as good as the sample, and the accepted rule carries the warrant of induction, with the worlds that tested it listed as its provenance and the most demanding depth and variety they reached stated beside it.
+
+\part{Memory and Computation}
+
+\chapter{Memory and Computation}
+
+\section{Four Memories}
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Memory & Contents \\
+\midrule
+Parametric & Learned regularities and reusable procedures \\
+Documentary & Original sources, excerpts, and times, retained unaltered \\
+Structural & Claims, justifications, and abstractions derived from sources \\
+Episodic & Operations performed, revisions, and failed hypotheses \\
+\bottomrule
+\end{tabularx}
+\caption{The four forms of memory and what each retains.}
+\end{table}
+
+New facts enter the documentary and structural memories without a gradient step. If a source dates a change of name to 2019 and a better source later dates it to 2020, the premise is replaced and the closure repaired. External memory in neural systems and retrieval at generation time are established methods \cite{graves2016memory,lewis2020}. Editing facts inside weights and removing the influence of training data have their own literatures \cite{meng2022,cao2015,bourtoule2021}, and any claim of advantage must be measured against them.
+
+\section{Recurrent Field Evolution}
+
+Depth may be replaced by repeated application of one operator, $Z^{(k+1)}=\mathcal U_\theta(Z^{(k)},X)$, stopped by a learned halting rule, a change threshold, or a budget \cite{graves2016act,dehghani2019,bai2019}. A stable state can still be wrong, so constraint violations are recorded at stopping.
+
+As one candidate for $\mathcal U_\theta$, let semantic regions be the nodes of a graph. Node $i$ carries a content vector $h_i$, a nonnegative density $\Phi_i$, and an uncertainty $S_i=-\sum_k p_{ik}\log p_{ik}$ over competing readings. Each edge carries a signed velocity $v_{ij}=-v_{ji}$. With $[u]_+=\max(u,0)$, define the flux from $i$ to $j$ and the evolution of density by
+\begin{align}
+J_{ij}&=[v_{ij}]_+\Phi_i-[-v_{ij}]_+\Phi_j, &
+\frac{d\Phi_i}{dt}&=-\sum_{j}J_{ij}+I_i-D_i,
+\end{align}
+where $I_i$ is input and $D_i$ dissipation. Then $J_{ij}=-J_{ji}$, so transport moves density without creating it. Velocities obey
+\begin{equation}
+\frac{dv_{ij}}{dt}=\alpha(\Phi_i-\Phi_j)+\beta(S_i-S_j)-\gamma v_{ij}+F_\theta(i,j),
+\end{equation}
+with nonnegative $\alpha,\beta,\gamma$ and a learned term satisfying $F_\theta(i,j)=-F_\theta(j,i)$. The names follow the scalar, vector, and entropy fields of the Relativistic Scalar-Vector-Entropy Plenum (RSVP), a field framework borrowed here only for computational variables whose usefulness is open. Uncertainty is allowed to rise when new evidence exposes an ambiguity.
+
+Conservation of the total does not keep each density nonnegative in a numerical solution. For an explicit Euler step of length $h$ without input or dissipation,
+\begin{equation}
+\Phi_i'=\Bigl(1-h\sum_j[v_{ij}]_+\Bigr)\Phi_i+h\sum_j[-v_{ij}]_+\Phi_j,
+\end{equation}
+so $h\max_i\sum_j[v_{ij}]_+\le 1$ suffices. The velocities change between steps and the condition must be checked at each one.
+
+\section{Allocating Reconsideration}
+
+The field can be given a definite task. After a change $\Delta$ to the premises, let $B=\Cl(P)\mathbin{\triangle}\Cl(P')$ be the set that actually changes, so that $B\subseteq\Desc(\Delta)$. Under a fixed budget, a router proposes a set $\widehat B$ to reconsider first and is scored by recall $|B\cap\widehat B|/|B|$ and precision $|B\cap\widehat B|/|\widehat B|$, each taken to be one when its denominator is zero. The baselines are graph traversal, priority queues, message passing, and recurrent attention. Traversal is a demanding one, since exact repair, with rules indexed by their atoms, already takes time linear in the total size of the rules that touch the descendants of $\Delta$. A learned router is useful when the budget is smaller than that part, and an atom it fails to visit may remain stale. Where a guarantee is needed, the exact procedure is run.
+
+\section{Documentary Memory}
+
+Documentary memory keeps sources as received, addressed by a digest of their content, with the time and channel of receipt. Nothing downstream modifies them. Normalised text, transcripts, and translations are derived documents with parents, so that an error in a transcript is repaired by replacing the transcript and everything read from it, while the recording remains. The one exception to permanence is removal that is owed to a person or required by law. Such removal deletes the content, keeps a record that something was removed, and propagates to every derived document, record, cache, and consolidated component that the lineage names. A system that cannot enumerate these cannot honestly say that it has deleted anything.
+
+\section{Addressing and Retrieval}
+
+Structural memory is reached by exact keys on entities and predicates. Documentary memory is reached by lexical and learned similarity. The two serve different purposes and fail differently. An exact key finds every record filed under an identifier and nothing filed under an unrecognised synonym. A similarity search finds related wording and may rank first a passage that denies what is asked. Retrieval therefore proposes and never decides: whatever it returns is read, and the reading enters the reasoning with its own probability. A query records which documents and records were consulted, which allows an answer to be rechecked when any of them changes.
+
+\section{When Iteration Settles}
+
+A recurrent operator need not converge. If $\mathcal U_\theta(\cdot,X)$ is a contraction, shrinking all distances by at least a fixed factor below one on a complete space, then it has exactly one fixed point for each input and iteration reaches it from any start. Deep equilibrium models define their output as such a fixed point \cite{bai2019}. The guarantee has a price, since a contraction forgets its initial state and cannot by itself hold two stable interpretations of one input. A system that needs to keep alternatives must hold them as separate structures, each iterated in its own right, or give up the contraction and accept that the result depends on the starting state. In the latter case the starting state is part of what must be logged if a computation is to be replayed.
+
+\section{What the Field Must Show}
+
+The field model is one candidate among several and is retained only if it earns its complexity. It is compared with a plain message-passing network of equal parameter count on the same graphs. The contribution of each ingredient is isolated by removing it: the velocity state, the conservation constraint, the uncertainty term. Conservation is a hypothesis about useful inductive bias, namely that attention to one matter should be paid for by withdrawal from another. If a network without the constraint does as well, the constraint is decoration. If the learned coefficients drive the field terms toward zero, the honest conclusion is that the task did not call for them.
+
+The graph on which the field evolves must also be specified. Edges from recorded rules are exact and sparse. Edges proposed by learned association can find connections the rules lack and can also create them from nothing. An association edge may direct computation but never confers support.
+
+\chapter{Revision and Compression}
+
+\section{Revisional Equivalence}
+
+Let states $x$ in a set $\mathcal M$ answer queries $q\in Q$ through an observation $O(x,q)$, and let a deterministic, total update $U(x,e)$ accept each event $e$ of a fixed alphabet. Write $U^*$ for the update by a finite sequence of events, including the empty one.
+
+\begin{definition}[Revisional equivalence]
+States $x$ and $y$ are \emph{revisionally equivalent}, $x\sim_{\mathrm R}y$, if $O(U^*(x,u),q)=O(U^*(y,u),q)$ for every finite event sequence $u$ and every query $q$.
+\end{definition}
+
+Two stores may answer every present question alike and part company later. In one, two records for a proposition are independent. In the other, one copies the other. Withdrawing the source separates them.
+
+\begin{proposition}
+Revisional equivalence is preserved by every update, and it is the coarsest relation that is preserved by every update and relates only states with identical present answers.
+\end{proposition}
+\begin{proof}
+A sequence applied after $e$ is a sequence beginning with $e$, which gives preservation. Let $\approx$ be another relation with both properties and let $x\approx y$. By induction on the length of $u$, $U^*(x,u)\approx U^*(y,u)$, so the two states answer alike after every $u$. Hence $x\sim_{\mathrm R}y$.
+\end{proof}
+
+This is the behavioural equivalence by which finite automata are minimised \cite{moore1956,nerode1958}, applied here to the question of which distinctions a memory may discard.
+
+\section{Consolidation and Forgetting}
+
+A \emph{consolidation} $C$ replaces a state by a compressed one that has its own update and observation. It is \emph{exact} if $C(x)$ and $x$ give the same answers after every event sequence.
+
+\begin{proposition}
+If an exact consolidation gives $C(x)=C(y)$, then $x\sim_{\mathrm R}y$. It therefore has at least as many distinct outputs on $\mathcal M$ as there are equivalence classes.
+\end{proposition}
+\begin{proof}
+Equal compressed states give equal answers after every sequence, and by exactness these are the answers of $x$ and of $y$.
+\end{proof}
+
+With $n$ premises that can each be withdrawn and restored, and a query for each, there are $2^n$ classes, so exact consolidation needs at least $n$ bits. Shortening below such a floor loses something. For a distribution over event sequences and queries, and a distance $d$ between answers, define the distortion
+\begin{equation}
+D_{\mathrm R}(x,C)=\mathbb E_{u,q}\,d\bigl(O(U^*(x,u),q),\,O(U^*(C(x),u),q)\bigr),
+\end{equation}
+and ask for the shortest $C(x)$ with $D_{\mathrm R}\le\varepsilon$. The result resembles rate-distortion theory with distortion measured through later correction. An average can hide a rare but total failure, so worst cases over named classes of events are reported too. The losses of wording, of source identity, of justification, of a distinction between entities, and of the ability to reverse a commitment are measured separately.
+
+\section{Examples of Lost Distinctions}
+
+Each kind of forgetting can be exhibited by a pair of histories that a summary makes identical and a later event separates. Loss of wording: two sources said nearly the same thing, and a dispute arises over a word that only one of them used. Loss of source identity: a conclusion rests on two reports, the summary keeps the count, and one reporter is then found to be unreliable. Loss of justification: a total is stored without its items, and one item is withdrawn. Loss of an entity distinction: two people with one name are merged, and a statement about one of them arrives. Loss of reversibility: a provisional reading is overwritten on the text it interpreted. A test world contains all five, and the consolidation under study is scored on each.
+
+\section{Computing the Classes}
+
+For a finite machine the classes of revisional equivalence are found by partition refinement. States are first grouped by their present answers. A group is split when two of its states are sent by some event into different groups, and splitting repeats until nothing changes. The result is the smallest machine with the same behaviour. A store with $n$ independent premises has $2^n$ states, so the procedure is usable only on small stores. Its purpose is to furnish exact answers against which approximate and learned consolidations can be compared, including a report of which distinctions each one destroyed.
+
+\section{Choosing What to Forget}
+
+The class of equivalence depends on the events and queries admitted. Restricting either makes more states equivalent and so permits more compression. A system that will never be asked who said something may forget who said it, and must then refuse the question rather than guess. A consolidation is therefore published with its \emph{contract}: the events it accepts, the queries it answers, the distribution under which its distortion was measured, and the requests it declines. A summary is safe relative to a contract and to nothing else. Changing the contract after forgetting does not recover what was forgotten, though documentary memory, if retained, allows it to be rebuilt.
+
+\chapter{Consolidation into Parameters}
+
+\section{Why Consolidate}
+
+A store answers by lookup and propagation. A network answers in one pass and interpolates to cases no rule anticipated. A body of knowledge consulted constantly and changed rarely is a candidate for transfer into parameters, and so is a procedure executed many times, such as a familiar chain of reductions. The transfer buys speed and generalisation and gives up an address. The store therefore remains authoritative after consolidation, and the trained component is treated as a cache of it: useful, derived, and possibly stale. It is a consolidation relative to the contract of queries it is tested on, and it stands beside the state it summarises without replacing it.
+
+\section{What to Consolidate}
+
+Procedures are better candidates than facts. The steps of a reduction, the reading of a familiar construction, or the choice of which rule to try next stay valid as particular records come and go, and a change of premises does not by itself make them stale. A fact is tied to its supports and expires with them. Among facts and conclusions the candidates are those queried often, derived at length, and resting on premises that have seldom changed. Those whose status is disputed, or whose supports include a source under question, stay in the store. How often a new atom will change has to be estimated from the past rate of change among premises of the same kind, since the atom itself has no history.
+
+\section{The Training Set}
+
+Each example pairs a query with what the store answered: the status, and where there is one a support. The set must contain all the statuses the component may be asked to report. A component trained only on entailed queries learns to affirm, and one that never saw an undetermined query will not report one. For each entailed query the set therefore includes near neighbours that the store does not accept, such as the reversed order or a different party. Paraphrases vary the wording while the recorded atoms stay fixed. Every example carries the identifiers of the premises in the support that produced its target, so that a later withdrawal can find the examples it affects.
+
+Let $T$ be these examples and $H$ a rehearsal set of earlier queries whose statuses the change does not affect. With $f_\phi$ the component being trained and $f_0$ its parent, a suitable loss is
+\begin{equation}
+\mathcal L(\phi)=-\sum_{(x,y)\in T}\log f_\phi(y\mid x)\;+\;\beta\sum_{x\in H}D_{\mathrm{KL}}\bigl(f_0(\cdot\mid x)\,\|\,f_\phi(\cdot\mid x)\bigr),
+\end{equation}
+where $y$ is a status and $\beta\ge0$ sets how strongly old behaviour is held. The second term preserves whatever the parent did on $H$, including its mistakes. Examples in $H$ on which the parent disagrees with the store belong in $T$ instead, with the store's answer as target.
+
+\section{Guarding a Consolidated Component}
+
+Let a component be trained on a set $W$ of accepted atoms, and record $W$ with it. After a change $\Delta$, if $\Desc(\Delta)$ is disjoint from $W$ then every training target is still accepted. This says that the lessons remain true. It does not say that the component's behaviour elsewhere is right, since a network's errors are not confined to its training targets. If $\Desc(\Delta)$ meets $W$ the component is marked stale for the affected queries, or for all queries if the affected ones cannot be identified, and answers are taken from the store until it has been retrained and retested.
+
+Identifying the affected queries for a network is the weak point. Editing methods locate and alter the parameters most implicated in a particular fact \cite{meng2022}, and their success is judged by sampled paraphrases and neighbouring facts, which is measurement and not guarantee. A consolidated component is therefore accompanied by its test queries, and staleness is cleared only by passing them again, together with queries derived from the change.
+
+\section{The Acceptance Test}
+
+A component is tested on queries held out from training, in separate groups: paraphrases of targets, neighbours that must not be affirmed, consequences that follow from several targets together, queries that should be left undetermined, and unrelated earlier queries. Each group has its own tolerance, because an average over groups lets a large easy one hide a small failing one. With independent draws from a group and no errors, about $3/\delta$ cases are needed to hold the error rate below $\delta$ at the five per cent level. The tolerances and the sampling are fixed before training. A test set that has been used to choose between components no longer bounds the error of the one chosen, and a fresh sample is drawn for the final decision.
+
+\section{The Component as Proposer}
+
+A consolidated component need not be trusted to be useful. Let it return, with each affirmative answer, the premises and rule instances it claims as support.
+
+\begin{proposition}
+Let the rules be monotone. If every proposed premise is active in the current state and the proposed rule instances lead from those premises to $a$, then $a$ is accepted, whatever the age or accuracy of the component that proposed them.
+\end{proposition}
+\begin{proof}
+The checked instances form a derivation of $a$ from active premises.
+\end{proof}
+
+The check costs time in proportion to the size of the proposal, and the search it replaces may cost far more. A stale component can then waste effort by proposing supports that fail, but cannot make a withdrawn conclusion pass. The guarantee is one-sided. It establishes acceptance and says nothing about whether a conflict makes $a$ disputed, which needs its own check, and a failure to find a support is no evidence that none exists. With defaults the check must also confirm that each negated atom is unaccepted, which is not a matter of inspecting the proposal alone. Where a use can demand a checked support, consolidation speeds up search. Where the component's answer is returned unchecked, it is a prediction and is labelled as one.
+
+\section{Sharding}
+
+Retraining everything after each withdrawal is wasteful. Divide the training set into $k$ shards, train a component on each, and combine their answers. A withdrawn datum then requires retraining only the shard that held it, which is the principle of one established approach to machine unlearning \cite{bourtoule2021}. If $m$ withdrawals fall on shards independently and uniformly, the expected number of shards affected is $k\bigl(1-(1-1/k)^m\bigr)$. For $m$ much smaller than $k$ this is near $m$, and for $m$ much larger it approaches $k$, at which point sharding saves nothing. Shards aligned with dependency, so that material that changes together is trained together, do better than random ones and depend on knowing the dependencies in advance.
+
+\section{When Consolidation Pays}
+
+Let queries on a body of knowledge arrive at rate $\mu$, let relevant changes arrive independently at rate $\lambda$ with exponentially distributed waiting times, let a consolidated component save $s$ units of computation per query, and let training and testing it cost $C$. The expected number of queries answered before the first change is $\mu/\lambda$, so consolidation repays itself in expectation when
+\begin{equation}
+\frac{\mu}{\lambda}\,s>C.
+\end{equation}
+The condition is crude, since rates vary and changes cluster, but it states what must be estimated. It also yields a discipline that applies to any precomputed artifact: what changes often should be derived on demand, and what is stable and popular may be worth fixing in advance.
+
+\section{Interference}
+
+Training on new material can destroy old competence, an effect recognised early in connectionist research \cite{mccloskey1989}. Rehearsal of stored material reduces it, and so do penalties on changing important parameters \cite{kirkpatrick2017}. In the present arrangement documentary and structural memory supply rehearsal material of known status, and premises since withdrawn can be excluded from it. Each consolidation is followed by measurement of collateral error on a fixed collection of earlier queries. A consolidation that exceeds its tolerance is discarded, which is possible only because the previous component and its recorded training set have been kept.
+
+\section{Requirements}
+
+Every consolidated component carries the identifiers of the atoms and documents it was trained on, its parent component, its contract of queries, and its test results. It can be disabled without loss of any knowledge. No premise exists only in parameters. A request that a datum be removed is satisfied only when every component trained on it has been retrained or destroyed, since disabling answers that mention it leaves the influence in place. Removing that influence is the problem studied as machine unlearning \cite{cao2015}.
+
+\chapter{Expression}
+
+\section{From Structure to Language}
+
+Generation renders selected atoms of the store as language for a stated purpose. Its input is a request, the accepted atoms relevant to it with their statuses and warrants, and a form, such as a direct answer, an explanation, or an essay. Selection precedes wording. The selected atoms constitute the \emph{content plan}, and each sentence produced is linked to the atoms it expresses. A sentence with no link is either connective material that makes no claim or an unsupported assertion.
+
+The status of an atom must survive rendering. An entailed conclusion may be stated, a presumption is stated as what is normally so, a disputed matter is reported with its sides, and an undetermined one is said to be open. Attribution and modality are preserved by the same rule that governs reading. A generator that writes fluently and drops ``according to'' has performed a strengthening operation on the store's content.
+
+\section{Choosing What to Say}
+
+Selection begins from the atoms that answer the request and works outward through their supports and conflicts. Three kinds of material compete for a place: the answer with its status, whatever would change the answer, and whatever a reader needs in order to check it. A plan is adequate only if it is faithful to the status. For an entailed answer it may omit the support and give it on request. For a disputed answer it must include the sides and what separates them, since either side alone would read as settled. For a presumption it must say that the conclusion holds unless an exception is established. Length is then spent in that order, and what is cut for length is recorded so that it can be offered.
+
+\begin{example}
+Asked whether the window was fitted before the room was trimmed, while the invoice and the site rule conflict, the store holds $w<t$ as disputed with two culprits. A faithful rendering is: ``This depends on the invoice date. If the invoice really shows trimming before inspection, it contradicts the site rule, and one of the two is wrong. If the site rule holds, the window went in first; if the invoice holds, the records do not say.'' The sentence ``The window was probably fitted first'' is shorter and unfaithful, since no probability was computed and nothing in the store prefers one culprit.
+\end{example}
+
+The plan is stored with the text, one entry to a sentence, giving the atoms expressed, the status with which each was stated, and the form of attribution. Three rates can then be measured on any sample: sentences making claims linked to no atom, planned atoms expressed by no sentence, and atoms expressed with a stronger status than they hold. The last is reported separately, because an unhedged disputed claim does more harm than an omission.
+
+\section{Reading Back}
+
+A generated passage is checked by giving it to the reader and comparing the records obtained with the content plan. A record present in the reading and absent from the plan is an addition, one present in the plan and absent from the reading is an omission, and a change of polarity, modality, or participant is a displacement. The check is only as good as the reader, and a generator and reader that share parameters may share blind spots, so that the passage says to people something neither component registers. Using a separately trained reader reduces the risk, and a sample judged by people estimates what remains.
+
+\section{Explanations}
+
+An explanation is a rendering of a derivation: the premises used, their sources, the rules applied, and, where relevant, what would change the conclusion. Because the derivation is stored, the explanation can be a report of what supported the answer. It is not automatically a report of how a neural component arrived at it, since a learned policy chose the operations for reasons that the log does not contain. The two must not be confused. ``These records support the conclusion'' is verifiable. ``This is why the model thought of it'' is not made so by the existence of the log.
+
+Nothing in this arrangement requires that intermediate computation be conducted in the language of the answer. Operations act on records and regions, and words are produced when words are asked for. One derivation can be rendered tersely for a specialist and slowly for a newcomer without being recomputed.
+
+\section{Materialised Documents}
+
+Some texts are wanted before anyone asks for them in a particular moment, such as a manual, a summary of a long history, or an essay on a standing question. Such a document can be written in advance and kept, provided that each paragraph records the atoms it rests on. When a change reaches any of them the paragraph is marked, and it is regenerated or withdrawn while the rest of the document stands. The collection of prepared documents is then a view over the store, in the sense in which a database maintains a derived table, and its maintenance is a repair.
+
+Prepared material can also be tested before it is requested. A program written ahead of need can be run against its specification repeatedly as the specification is refined, and a text can be rechecked whenever its supports move. What is eventually delivered has a history of surviving those checks. The rate condition for consolidation applies here as well, since preparing what will change before anyone reads it is wasted work, and material not yet requested can be left as an outline whose parts are unfolded on demand.
+
+\section{Style Without Commitment}
+
+Requests often ask for choices that the store does not determine: an ordering, an example, a metaphor, a fictional detail. These are legitimate, and they must be marked as belonging to the rendering. A story generated on request creates records about the story, under the story's own scope, and none about the world. Scope is what prevents an invented detail from returning later as remembered fact.
+
+\part{Construction and Evaluation}
+
+\chapter{Objectives and Measurements}
+
+\section{Repair Cost and Description Length}
+
+\begin{definition}[Repair cost]
+Fix a repair procedure $\mathsf R$, a system state $M$, and a change of evidence $\delta$. The \emph{cost} $K_{\mathsf R}(M,\delta)$ is the computation spent, the \emph{residual error} is the fraction of affected queries still answered wrongly, and the \emph{collateral error} is the fraction of unaffected, previously correct queries answered wrongly afterwards.
+\end{definition}
+
+The three quantities have different units and are reported separately. They are measurements taken after running $\mathsf R$, and are not in themselves differentiable training losses. Retraining from scratch on the corrected data is the reference procedure.
+
+Structural compression can be stated with the two-part description length $L(M)+L(D\mid M)$, where the first term describes the representation and the second the data given the representation \cite{rissanen1978}. Expected repair cost $\mathbb E_\delta K_{\mathsf R}(M,\delta)$ is kept beside it as a second criterion. A representation that merges two distinct concepts may be shorter and yet more expensive to correct.
+
+\begin{hypothesis}
+Among representations of equal fidelity, those whose shared structure follows real dependencies require less computation to repair and suffer less collateral error.
+\end{hypothesis}
+
+Training uses differentiable surrogates for next-token prediction, interpretation, operation choice, invariance, distinction, and calibration. Acceptance of a trained model is then constrained. Held-out errors of distinction, provenance, and reading must each fall below a stated tolerance, and only among models that pass are compression and computation compared. This prevents a saving in one quantity from paying for an unacceptable loss in another.
+
+\section{Affected and Unaffected Queries}
+
+Fix a finite set $Q$ of queries, let $y(q)$ be the correct status of $q$ before a change $\delta$ and $y'(q)$ the status after it, and let $\hat y(q)$ and $\hat y'(q)$ be the system's answers before and after its repair. The \emph{affected} set is $Q_\delta=\{q\in Q: y(q)\neq y'(q)\}$. Residual and collateral error are then
+\begin{equation}
+E_{\mathrm{res}}=\frac{|\{q\in Q_\delta:\hat y'(q)\neq y'(q)\}|}{|Q_\delta|},\qquad
+E_{\mathrm{col}}=\frac{|\{q\in C_\delta:\hat y'(q)\neq y'(q)\}|}{|C_\delta|},
+\end{equation}
+where $C_\delta=\{q\in Q\setminus Q_\delta:\hat y(q)=y(q)\}$ is the set of unaffected queries that were answered correctly before. A ratio with an empty denominator is left undefined and excluded from averages, with the number of exclusions reported. Which queries are affected is settled by the generator of the world and never by the system under test.
+
+The two must be reported apart because a single accuracy can reverse the ranking of systems.
+
+\begin{example}
+Take a thousand queries of which a correction affects twenty, all answered correctly before. System $A$ updates eighteen of the twenty and damages forty-nine of the other $980$. System $B$ changes nothing. System $A$ has residual error $0.10$ and collateral error $0.05$, and answers $949$ queries correctly. System $B$ has residual error $1$ and collateral error $0$, and answers $980$ correctly. Overall accuracy prefers the system that ignored the correction.
+\end{example}
+
+Each measure alone also has a degenerate winner. Ignoring every change gives no collateral error, and recomputing from corrected data gives, at great cost, whatever residual error the system has when trained fresh. The pair together with the cost excludes neither by decree and shows both for what they are.
+
+The pair has a degenerate winner of its own. A system that answers undetermined to every query has no collateral error, because the only queries it held correctly are those that are truly undetermined, and it goes on answering them so. Its residual error is small wherever a withdrawal mostly leaves the affected queries undetermined, which can put it ahead of systems that answer far more correctly. The accuracy before each change is therefore reported separately for each correct status, which shows how much of $Q$ was ever eligible to suffer collateral damage.
+
+\section{Statuses, Abstention, and Calibration}
+
+Accuracy is reported for each correct status separately, since entailed queries usually outnumber the rest and can hide total failure on them. A table of correct against reported status shows which confusion occurs: reporting a disputed query as entailed is a different fault from reporting it as undetermined. A system permitted to abstain is scored by the fraction it answers and by the error among those answered, as a curve over its threshold, so that silence cannot pass for accuracy.
+
+Stated probabilities are judged by a proper scoring rule, one whose expected value is best when the stated probability is the true one, such as the squared error of the Brier score \cite{brier1950,gneiting2007}. Calibration, the agreement between stated probabilities and observed frequencies, is reported beside it, since a system can be calibrated and uninformative by always stating the base rate. For answers that carry a support, the fraction of supports that check against the active premises is reported as well, because a correct status reached through a withdrawn record is an error that accuracy does not see.
+
+\section{Cost over a Lifetime}
+
+A system is used many times between preparations, so its cost is a function of the use it receives. With preparation cost $P$, cost $c$ per query, and expected repair cost $\bar K$ per change, serving $n$ queries through $m$ changes costs
+\begin{equation}
+C(n,m)=P+nc+m\bar K .
+\end{equation}
+No system need be cheapest at every $n$ and $m$. A network retrained after each change may win when changes are rare and queries many, and a store that derives on demand when changes are frequent. The comparison therefore reports the region of $(n,m)$ in which each system is cheapest, at equal tolerances on error, with the measured constants from which the region was drawn.
+
+\section{Component Losses}
+
+The differentiable surrogates are defined over generated data with known answers. Prediction loss $\mathcal L_{\mathrm{pred}}$ is the usual negative log probability of the next byte. Reading loss $\mathcal L_{\mathrm{read}}$ is the negative log probability of the correct records. Operation loss $\mathcal L_{\mathrm{op}}$ is the negative log probability of an operation on a shortest correct reduction, summed over such operations where several exist. Invariance loss $\mathcal L_{\mathrm{inv}}$ is a divergence between the reader's outputs on two renderings of one structure after identifiers have been aligned. Distinction loss $\mathcal L_{\mathrm{dist}}$ is the classification loss on the four relations of preserving, weakening, strengthening, and displacing. Calibration is scored by the squared error between stated probabilities and outcomes. Each is reported on its own.
+
+An invariance loss alone is minimised by a reader that returns the same output for everything. It is therefore never used without the distinction loss on contrasting pairs drawn from the same vocabulary. The pairing is a general rule: every pressure toward identifying representations is accompanied by a pressure toward separating those that must differ.
+
+\section{Gates and Comparisons}
+
+Training combines the surrogates with weights, since gradient descent needs a single quantity. Acceptance does not. For each criterion that must not be traded, a tolerance is fixed before training, and a model that exceeds any tolerance is rejected whatever its other scores. Among accepted models, quality, computation, and storage are compared without collapsing them into one number: a model is preferred to another only when it is no worse on each and better on at least one, and otherwise both are reported. A tolerance that no model can meet is a finding about the task or the design and is reported as such, not quietly relaxed.
+
+\section{Accounting for Computation}
+
+Costs are counted for reading, matching, propagation, operation choice, neural inference, training, consolidation, and retraining after change, in elementary operations where they can be counted and in measured time and energy on stated hardware otherwise. A system that answers cheaply after expensive preparation is not cheap unless the preparation is used many times, so preparation is divided over the queries actually served. Comparisons at equal parameter count are insufficient, since a recurrent model can spend many times the computation of a feedforward one with the same weights. Results are plotted against computation as well.
+
+\section{Statistical Conduct}
+
+Each configuration is trained from several random initialisations on several generated datasets, and variation is reported with means. Test worlds are generated from seeds withheld from development. The questions, metrics, and tolerances of each experiment are written down before it is run. A comparison adjusted after its results are seen is labelled exploratory. These precautions cost little in generated worlds, where data are free, and their absence would make small differences among small models impossible to interpret.
+
+\chapter{Curriculum and First Experiments}
+
+Training begins in generated worlds where the correct structure is known: nested reductions, arithmetic identities, temporal and spatial orderings, causal environments with interventions, partial and contradictory reports, several languages and notations for one structure, and versioned documents with source graphs. Open archives and scientific text come only after these.
+
+A closure algorithm solves the ordering world perfectly once the premises are given symbolically. Such a solver sets the ceiling and supplies the labels. The learning problem lies elsewhere: reading varied descriptions into premises, inducing rules that were not supplied, and choosing operations when the space is too large to exhaust. Experiments must say which of these they test.
+
+Five systems with matched parameter counts, between one and five million, are compared: a small transformer; a recurrent model with shared weights; the field model; the recurrent model with an explicit reduction log; and the last with structural memory and repair. A symbolic solver with a learned reader is added as a sixth point of comparison. Inputs are bytes and operation symbols, initialisation is random, and the hardware is a single RTX 5060.
+
+The first world contains one hundred entities. Models are tested with unfamiliar names, irrelevant additions, reordered reports, and chains longer than any seen in training, after which one premise is reversed. Scores cover entailed, refuted, and undetermined queries separately, together with chain depth, paraphrase invariance, provenance recovery, repair cost, residual error, collateral error, and examples needed. The paradigm earns support if the structured systems hold up at unseen depths and repair more cheaply at comparable total computation, including the cost of reading. It loses support if the plain transformer matches them.
+
+\section{Histories and Kinds of Learning}
+
+The unit of data is a history $(e_1,\ldots,e_T)$ in which sources assert, qualify, corroborate, copy, correct, and withdraw, and in which the system is queried along the way. A corrected transcript, for instance, keeps the signal, the mistaken reading, the candidate readings with their grounds, and the later clarification, where ordinary preprocessing would keep only the repaired sentence.
+
+Three acquisitions can then be distinguished: of facts, held in documentary and structural memory; of procedures, such as transitive composition, held in rules or learned operators; and of representations, such as an encoding of temporal order independent of grammatical tense. Whether they separate cleanly is unknown.
+
+\begin{hypothesis}
+Training on histories of correction yields representations that need less computation to repair, on kinds of correction not seen in training, than training on the same evidence without its history.
+\end{hypothesis}
+
+A fair comparison holds fixed the information and accounts for the number of training symbols. One model sees each history as a sequence of revisions. The control receives each intermediate body of evidence as a separate, freshly stated world with the same queries. A control that merely omits the corrections would have less data, and the comparison would show nothing about revision.
+
+The two cannot be matched in every respect at once. A history states each change once, while the control restates all the standing evidence at every query, and so needs many times as many symbols to cover the same worlds, a factor that grows with the amount of standing evidence. One comparison therefore gives both models the same worlds and lets the control read more. A second gives them the same number of symbols and lets the control see fewer worlds. Both are reported, and if they disagree the result is not settled.
+
+A difference between these two could come from reading any connected sequence and not from reading corrections. A second pair separates the causes. Histories under monotone rules in which evidence is only added are presented once in order and once as separate statements of their intermediate worlds. If order alone accounts for the effect, it should appear in both pairs to a similar degree. If the anticipation of withdrawal matters, the advantage of the ordered presentation should be larger for revising histories than for accumulating ones. The two kinds of history pass through different worlds, so the comparison is between the two advantages and not between raw scores.
+
+\section{Order of Construction}
+
+The first implementation contains no neural network. It consists of an exact store, a generator of reproducible histories, and tests of each proposition about its exact operations, all able to run on a CPU. A neural reader, a learned choice of operations, field routing, learned compression, consolidation, generation, and documentary archives are added in that order, each against the exact implementation as reference.
+
+\section{Stages and Their Gates}
+
+The curriculum is a sequence of stages, each with a generator, a set of tasks, and a gate that a model must pass before the next stage is attempted. The first stage is nested reduction, and its gate is exactness on expressions deeper than any trained. The second is relations and their inverses, gated by performance on entity names never seen. The third is ordering and persistence, gated by appropriate answers of undetermined and by late reports. The fourth is defaults and conflicts, gated by withdrawals that create conclusions and by correct listing of culprits. The fifth is partial and unreliable sources with copying, gated by the correct count of origins. The sixth is varied language over the earlier worlds, gated by withheld constructions. The seventh is natural documents with hand-checked records. A stage failed is a result about the architecture and halts the sequence until understood.
+
+Earlier stages are revisited during later ones so that interference is detected. The order is a hypothesis about development and can be tested against the alternative of training on the mixture from the start.
+
+\section{The Generator}
+
+A generator is a program that, given a seed, produces a world, a history of events about it, renderings of the events, queries at points in the history, and correct answers with their supports. Its parameters control the number of entities, depth of inference, rate of correction, rate of copying, rate of redundant reports, proportion of undetermined queries, and variety of language. Difficulty is raised one parameter at a time, so that a failure can be assigned to a cause.
+
+Redundant reports, which give a second reason for something that already follows, are needed for collateral damage to be observable. Where every conclusion has a single chain of reasons, discarding all that used a withdrawn report never removes anything that should have survived.
+
+Generators leak regularities that have nothing to do with the intended task, for instance when corrected statements tend to be longer or true answers more often affirmative. A model given only the query, or only the last sentence, or only word counts, or only a count of which side of each relation a name has stood on, is run on every dataset. Where such a model does much better than chance, the dataset is repaired before any conclusion is drawn from it. In ordering worlds the last of these finds a real weakness, since names said to come early and names said to come late make different pairs likely. Drawing the three answers from pairs that look alike in this respect removes most of the advantage for new queries. Queries asked again after a correction resist this, because the choice of which to repeat is small, so shortcut scores are reported separately for new and repeated queries and any gain is measured from them.
+
+\section{Vocabularies of Form}
+
+One structure is rendered in several languages, in formal notation, as a small program, as a table, and in substituted alphabets in which the letters of ordinary text are consistently exchanged. The substituted alphabet separates the identity of a glyph from its role: a model that has learned relations among roles should recover them under a new assignment after a short exposure, while a model tied to particular byte sequences cannot. Holding out combinations, so that a language and a construction are each seen but never together, tests whether the common structure is actually shared.
+
+\section{From Generated to Natural Material}
+
+Natural archives bring what no generator supplies: shifting terminology, unstated background, abandoned drafts, and corrections that nobody announced. A collection of successive versions of documents is especially valuable, since each revision is a recorded change whose consequences can be asked about. Annotation is expensive and is concentrated on those points. Personal material is used only with the consent of those it concerns, kept where it can be removed, and excluded from any consolidated component whose removal cannot be carried out.
+
+\chapter{System Specification}
+
+\section{Objects}
+
+Every object has a permanent identifier that is never reused. A \emph{principal} is a person or process that can cause events. A \emph{document} is a sequence of bytes, with a permanent identifier that does not depend on them, a digest used to check them, and the principal and time of receipt. A \emph{span} is a document identifier and a pair of byte offsets. A \emph{component version} is a fixed reader, policy, generator, or consolidated network, identified by a digest of its parameters and configuration. A \emph{proposition} is a predicate with typed arguments, a polarity, a modality, a scope, and an interval of validity, held in a canonical form so that two propositions are identical exactly when these fields are.
+
+Identity of canonical forms is deliberately strict. That two predicates, two entity names, or two wordings come to the same thing is a claim, entered as an identification with its own warrant and open to withdrawal. No normalisation performed for convenience may merge what a later event might need to separate.
+
+\section{The Evidential Record}
+
+A record states that somebody said something somewhere, as understood by a particular reading. Its fields are fixed at creation and are never edited. Table~\ref{tab:record} lists them.
+
+\begin{table}[H]
+\centering
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Field & Content \\
+\midrule
+Identifier & Permanent name of the record \\
+Proposition & Canonical proposition as read \\
+Speaker & Party to whom the content is attributed, possibly unknown \\
+Span & Document and offsets, or a mark of direct entry \\
+Producer & Reader version or principal that created the record \\
+Probability & Producer's probability that the span says this \\
+Parents & Records from which this one is declared to derive \\
+Derivation & Original, faithful copy, translation, summary, or generation \\
+Warrant & Observation, testimony, calculation, or stipulation \\
+Record time & Position of the creating event in the log \\
+\bottomrule
+\end{tabularx}
+\caption{Fields of an evidential record.}
+\label{tab:record}
+\end{table}
+
+A correction to any field is a new record linked to the old one, together with the withdrawal of the old one. An unknown speaker or interval is stored as unknown. The probability concerns reading only and is never to be read as the probability that the proposition is true.
+
+\section{Premises, Guards, and Rule Templates}
+
+Records persist forever, but they count only while active. The \emph{premise set} $P$ contains the identifiers of active records, the active guards, and the accepted hypotheses of dependence. A guard $g_v$ stands for trust in a component version $v$, a guard $g_r$ for trust in an admitted rule, and a guard $g_{s,a}$ for the standing of speaker $s$'s assertion of $a$. A dependence hypothesis $c_{rr'}$ says that record $r$ derives from record $r'$.
+
+Support passes from a record to its content in stages. A record first carries the words of some speaker, then attests that the speaker said something, and only then, under that speaker's standing, supports what was said. Write $\mathrm{origin}(r,s)$ for the statement that record $r$ carries the words of $s$. For a record $r$, read by version $v$, with apparent speaker $s$ and proposition $a$, the store contains the rules below. A record entered directly has the entering principal in the place of the reader version, so that distrusting a person and distrusting a reader are the same operation.
+\begin{align}
+\mathrm{not}\ c_{rr_1},\ldots,\mathrm{not}\ c_{rr_n} &\Rightarrow \mathrm{origin}(r,s),\\
+r,\ g_v,\ \mathrm{origin}(r,x) &\Rightarrow \mathrm{said}(x,a),\\
+\mathrm{said}(x,a),\ g_{x,a} &\Rightarrow a ,
+\end{align}
+where $c_{rr_1},\ldots,c_{rr_n}$ are the hypotheses that $r$ restates another record and $x$ ranges over speakers. A record restates another when it is declared a faithful copy or translation of it and carries the same canonical proposition. For each hypothesis that $r$ restates $r'$, the store also contains
+\begin{equation}
+c_{rr'},\ \mathrm{origin}(r',x) \Rightarrow \mathrm{origin}(r,x).
+\end{equation}
+An accepted copy therefore attests the saying by the original speaker and lends no second voice to its content. While the original stands the copy changes nothing. If the original document is lost, the copy preserves the attestation. If the speaker retracts, withdrawing $g_{s,a}$ removes the support of $a$ however many copies exist. A summary or a generated text that says more than its parents does so as a new original whose speaker is the summariser or generator, and whose standing is judged accordingly. Summaries, generated text, and other derivations that are not restatements are recorded as parentage and add neither exception nor rule. The standing of a generator is never activated. The condition that a restatement carry the same proposition matters, because inheritance without it would attribute to the original speaker whatever the later record happened to say.
+
+Attribution has to be derived in this way and not written into the rule when the link is made. Suppose $r_2$ copies $r_1$, which is taken to copy $r_0$. A rule fixing the speaker of $r_0$ as the voice of $r_2$ would go on doing so after the hypothesis linking $r_1$ to $r_0$ had been withdrawn, although nothing then connects $r_2$ with $r_0$. With the derived form, withdrawing that hypothesis returns both $r_1$ and $r_2$ to the voice of $r_1$'s apparent speaker by ordinary repair. The inheritance rule does not require the parent record to be active, so a copy keeps its attribution after the original is lost.
+
+These templates put records, guards, and hypotheses at the lowest stratum, attributions above them, then sayings, then propositions, so that the exceptions are settled before they are consulted. Because parent links contain no cycle, no attribution depends on itself.
+
+\section{State}
+
+\begin{definition}[State]
+The state after $k$ events is $\Sigma_k=(D,R,J,X,V,M,P,E)$: documents, records, rules with their provenance, declared conflicts, component versions, consolidated components with their training sets and contracts, the premise set, and the log of the $k$ events.
+\end{definition}
+
+\begin{definition}[Well-formed state]
+A state is \emph{well formed} if every identifier referred to by a record, rule, component, or event is present; every element of $P$ is a known record, guard, or hypothesis; the rules in $J$ are stratified; and parent links contain no cycle.
+\end{definition}
+
+The accepted set, written $\mathrm{Acc}(\Sigma)$, is the stratified closure of $P$ under $J$. It is not part of the state. An implementation stores it for speed, together with the counts used by repair, and must be able to discard and rebuild it. Everything that can be recomputed is kept out of the definition so that there is only one place where truth about the store resides.
+
+\section{Transitions}
+
+Each event names its principal and, on completion, is appended to $E$. An event whose precondition fails is rejected and leaves the state unchanged, and the rejection is itself recorded outside $E$ for audit.
+
+\newtheorem{transition}{Transition}[chapter]
+\begin{transition}[Ingest]
+Requires bytes and a principal. Adds a document to $D$. Changes neither $R$ nor $P$.
+\end{transition}
+\begin{transition}[Read]
+Requires a span in $D$ and a reader version in $V$. Adds to $R$ the records stored in the event, and their template rules to $J$. The records are inactive.
+\end{transition}
+\begin{transition}[Enter]
+Requires a principal permitted to testify. Adds a record with a mark of direct entry and its template rules.
+\end{transition}
+\begin{transition}[Activate]
+Requires a known record, guard, or hypothesis not in $P$, and authority over it. Adds it to $P$.
+\end{transition}
+\begin{transition}[Withdraw]
+Requires an element of $P$ and authority over it. Removes it from $P$ and records the reason. The object itself remains.
+\end{transition}
+\begin{transition}[Link]
+Requires two records, a kind of derivation, and grounds, and for a restatement the same canonical proposition in both. Adds a hypothesis $c_{rr'}$, and for a restatement the exception it induces and the rule by which the record inherits its parent's attribution, provided no cycle of parents results. Its activation is a separate event.
+\end{transition}
+\begin{transition}[Admit]
+Requires a rule whose terms are known and whose addition leaves $J$ stratified. Adds it with its provenance and a guard.
+\end{transition}
+\begin{transition}[Declare]
+Requires a set of propositions and grounds. Adds a conflict to $X$. Opposite polarities of one proposition are in conflict by construction.
+\end{transition}
+\begin{transition}[Register]
+Requires a component version, and for a consolidated component its training set, contract, and test results. Adds it to $V$ or $M$.
+\end{transition}
+
+Retiring a rule is the withdrawal of its guard. Qualifying a claim is a reading or entry of the narrower record, its activation, and the withdrawal of the broader one, performed as a single transaction. Forgetting is the one operation outside this scheme, since it destroys content. It replaces each removed object by a marker carrying only its identifier, withdraws what depended on it, disables affected components, and appends a record of the removal that does not reproduce what was removed.
+
+Nothing left behind may reproduce the content either. The identifier of a standing guard names a speaker and a proposition, so guards for propositions that no surviving record carries are removed with the records. Digests of removed documents are removed too, since a short text can be confirmed from its digest by guessing. The record kept of rejected events holds the kind of event and the reason, and not what the event contained.
+
+Forgetting therefore limits replay, and a system cannot promise both exact recovery of every past state and irreversible removal of what some of those states contained. Replay is \emph{exact} for a point in record time when nothing bearing on it has been removed. Otherwise it is \emph{redacted}: it is computed from what survives, it shows a marker wherever an object was removed, including stored outputs derived from that object, and it lists the results that can no longer be reconstructed. A redacted state is not a record of what the system then believed. Under monotone rules it accepts no more than was accepted at the time, but with defaults the removal of an exception can produce a conclusion that the system never held. An answer drawn from a redacted replay says which kind it is.
+
+\begin{proposition}
+Every state reached from the empty state by these transitions is well formed.
+\end{proposition}
+\begin{proof}
+The empty state is well formed. Ingest, Read, Enter, Register, and Declare add objects whose references are required to exist. Activate and Withdraw change only $P$, within the known records, guards, and hypotheses. Link and Admit state acyclicity and stratification as preconditions. Induction on the number of events completes the argument.
+\end{proof}
+
+\begin{proposition}
+If no forgetting has removed content named by the first $k$ events or derived from it, the state after those events is determined by the first $k$ entries of the log and the documents they name.
+\end{proposition}
+\begin{proof}
+Each transition is a function of the preceding state and the event, because every output of a nondeterministic component is stored in its event. Induction from the empty state gives the result.
+\end{proof}
+
+Activations and withdrawals of different elements commute, since $P$ is a set and $\mathrm{Acc}$ depends on nothing else that they touch. Events on the same element do not commute, and neither do events one of which creates what the other names. Concurrent sources may therefore be processed in any order that respects these two kinds of precedence.
+
+\section{Status and Answers}
+
+Let $\bar a$ be the proposition opposite to $a$ in polarity. A conflict is active when all its members are accepted, and a resolution is a set of premises whose withdrawal leaves no conflict active. Let $\mathcal R(\Sigma)$ be the set of minimal resolutions, which is $\{\emptyset\}$ when nothing is in conflict. For $D'\in\mathcal R(\Sigma)$, call $a$ entailed under $D'$ if it is accepted after withdrawing $D'$, refuted if $\bar a$ is, and undetermined if neither is.
+
+\begin{definition}[Status]
+The status of $a$ is its status under the members of $\mathcal R(\Sigma)$ if they all agree, and \emph{disputed} otherwise. If no resolution exists, the rules themselves are reported as inconsistent.
+\end{definition}
+
+An answer to a query is a structure and not a sentence. It contains the status; whether it rests on a default and is therefore a presumption; a probability, if one is justified, with the method that produced it; one or more supports; for a disputed status the culprits; the number of distinct origins and shared producers; the unread documents retrieved as bearing on the question; the record time and validity time to which it refers; and the marks of any approximation used. A generator renders this structure and may abbreviate it. It may not contradict it.
+
+\section{A Trace}
+
+Let events $w$, $i$, and $t$ be an installation, an inspection, and the fitting of trim, with transitivity of order admitted as a rule and $x<y$ opposed to $y<x$. A work order and an inspection note are ingested and read, giving an active record $r_1$ of $w<i$. The site rule, admitted under guard $g$, gives $i<t$. The query $w<t$ is now entailed, with support containing $r_1$ and $g$. For brevity the guards on readers and speakers are held fixed throughout.
+
+An invoice is then ingested and read, and the record $r_2$ of $t<i$ is activated. The propositions $t<i$ and $i<t$ are both accepted and their conflict is active. The minimal resolutions withdraw either $r_2$ or $g$. Under the first, $w<t$ is entailed. Under the second, the premises say that $w$ and $t$ each preceded $i$ and order them in no way, so $w<t$ is undetermined. The status is therefore disputed, and the culprits are $r_2$ and $g$. A copy of the work order is uploaded and linked as faithful. Nothing changes. Finally a clerk establishes that the invoice date was the date of payment, and $r_2$ is withdrawn. The conflict disappears and $w<t$ is entailed again. The log still shows that for a time the matter was in dispute, and why.
+
+\section{Requirements}
+
+The following requirements define conformance. A system that fails one does not implement the design, whatever its scores.
+
+\begin{requirement}[Permanence of sources]
+No operation other than forgetting alters or deletes a stored document or a logged event.
+\end{requirement}
+\begin{requirement}[Grounding]
+Every record names the span and reader version that produced it, or the person or process that entered it directly.
+\end{requirement}
+\begin{requirement}[Support]
+Every accepted atom is a premise or is the head of an applicable rule whose body has support that does not pass through the atom itself.
+\end{requirement}
+\begin{requirement}[Determinacy]
+The accepted set depends on the premises and rules and not on the order in which they were entered.
+\end{requirement}
+\begin{requirement}[Agreement of repair]
+After any change, the incrementally repaired state equals the state computed from the beginning.
+\end{requirement}
+\begin{requirement}[Replay]
+The log, the documents, and the named versions reproduce the state at any record time that forgetting has not touched. For other times the replay is marked as redacted and states what is missing. Outputs of nondeterministic components are stored, not regenerated.
+\end{requirement}
+\begin{requirement}[No support from repetition]
+While an original stands, records linked as its faithful derivations change the acceptance of nothing else.
+\end{requirement}
+\begin{requirement}[No support from generation]
+Text produced by the system enters as derived material and supports nothing beyond the fact that it was produced.
+\end{requirement}
+\begin{requirement}[Isolation of supposition]
+Hypothetical reasoning leaves the accepted premises unchanged.
+\end{requirement}
+\begin{requirement}[Declared approximation]
+Any answer computed by bound, estimate, learned routing, or consolidated component says so.
+\end{requirement}
+\begin{requirement}[Complete removal]
+Forgetting reaches every derived document, record, cache, and trained component named by lineage, or reports those it could not reach.
+\end{requirement}
+
+\section{Authority to Change}
+
+Withdrawing a premise is an exercise of authority, and the specification must say whose. A source may retract its own assertions. An operator may distrust a source, a reader version, or a rule. The same authority governs restoring what was withdrawn, since a retraction that anyone could reverse would be none. A query never changes premises. A statement inside an ingested document that other documents should be disregarded is content of that document, to be recorded as something it says, and carries no power to withdraw anything. Without this separation any text could rewrite the store by asserting that it had the right to.
+
+\section{Failure and Recovery}
+
+An interrupted repair leaves the region marked and unanswered until recomputation finishes, since a partially repaired region may contain conclusions that are neither old nor new. A reader version found faulty is guarded off before rereading begins, so that conclusions which rested on it alone through monotone rules become undetermined while rereading proceeds. A corrupted derived state is rebuilt from documents and log. A lost document cannot be rebuilt, and its records are marked as resting on a source that can no longer be examined.
+
+\chapter{Scaling}
+
+\section{What Grows}
+
+Four quantities grow separately: the parameters of the reader, policy, and generator; the documents; the records and rules; and the computation spent per change and per query. A conventional model couples the first two, since holding more knowledge is expected to require more parameters. Here new facts enter the second and third, and the first need grow only when new kinds of structure or language must be handled. Whether this decoupling holds in practice is an empirical question, since reading unfamiliar material well may itself require wide knowledge.
+
+\section{A Floor on Storage}
+
+Suppose a system must answer correctly about $n$ independent arbitrary facts, each a choice among $2^b$ alternatives. There are $2^{nb}$ possible collections of answers, so its total state must distinguish that many and needs at least $nb$ bits, wherever they are held. No architecture escapes this. It can only choose where the bits live and what operations they permit there. In a store they can be addressed, audited, and removed one at a time. In parameters they are shared, which can save space when the facts are not in truth independent and makes removal a matter of retraining.
+
+\section{Where Exponentials Hide}
+
+A chain of $k$ steps in which each step can be established in either of two ways has $2^k$ minimal supports, while the rules that express it number only $2k$. Listing supports is therefore hopeless at modest depth and computing closure remains trivial. The same structure governs probabilities: exploiting the chain's shape gives an exact answer in linear work, and enumerating its supports does not. Implementations keep the shared graph and derive particular supports when an explanation is requested, returning a few informative ones with a statement that others exist. Variables in rules hide a second explosion in the number of instances, and dense conflicts hide a third in the number of minimal resolutions.
+
+\section{Fetching a Neighbourhood}
+
+A query rarely needs the whole store. Let $\operatorname{Anc}(a)$ be $a$ together with every atom from which $a$ can be reached through rules.
+
+\begin{proposition}
+For monotone rules, $a\in\Cl(P)$ if and only if $a$ is in the closure of $P\cap\operatorname{Anc}(a)$ under the rules whose heads lie in $\operatorname{Anc}(a)$.
+\end{proposition}
+\begin{proof}
+Every rule instance in a derivation of $a$ has its head in $\operatorname{Anc}(a)$, and so do the atoms of its body. A derivation in the whole store is therefore a derivation in the restriction, and the converse is monotonicity.
+\end{proof}
+
+Status needs more than ancestors, because a conflict elsewhere may be resolved by withdrawing a premise on which $a$ depends. Starting from $\operatorname{Anc}(a)$, one adds the ancestors of the members of any conflict whose ancestors share a premise with the set so far, and repeats until nothing is added. Provided every conflict can be resolved by withdrawals, conflicts outside the result share no premise with those inside, their resolutions combine freely with them, and they leave the status of $a$ unchanged. The neighbourhood is small when the store is modular. A single premise used everywhere, such as a guard on a widely trusted source, joins everything to everything, and the size of the neighbourhood is then a measured property of the data that no index removes. Such guards are candidates for special treatment, with their consequences for conflicts computed in advance.
+
+\section{Modest Hardware}
+
+The first experiments are deliberately sized to a single consumer graphics card with about eight gigabytes of memory. Parameters in the low millions occupy a few tens of megabytes even with optimiser state, so the limit on such a card is set by activations: batch size multiplied by sequence or graph size multiplied by the number of recurrent steps, when gradients are propagated through every step. Implicit differentiation at a fixed point \cite{bai2019} and recomputation of intermediate states trade time for memory. The store lives in ordinary memory and on disk and can hold far more records than the card could hold as activations, provided that only the relevant neighbourhood is brought to the neural components for any one operation.
+
+\section{Scaling Laws to Be Measured}
+
+For each component the experiments vary one quantity and record the others: accuracy by depth as parameters grow, repair time as the store grows with the affected region fixed, repair time as the region grows, reading error as the variety of language grows at fixed size, and the number of examples needed to induce a program as the number of predicates grows. Extrapolation beyond the measured range is stated as conjecture. A result obtained with four million parameters in generated worlds says what such a system can do there, and the question of what happens at a thousand times the size is opened by it and not answered.
+
+\section{Distribution}
+
+A large store can be partitioned across machines by entity or by source. Repair then sends messages wherever a rule crosses a boundary, and the cost of correction depends on how the partition cuts the dependency graph. Because the closure is the least one and the rules are monotone within a stratum, messages accepting atoms may arrive in any order without changing the result. Withdrawal is different: removing acceptance and then recomputing must be coordinated, or two machines can each keep an atom alive on the strength of the other's stale copy. Strata likewise impose barriers, since absence can be relied upon only after the lower level is known to be complete.
+
+\section{A Protocol for Distributed Repair}
+
+Give each atom an owning machine, which holds its rules as head, the count for each, and a list of the machines that use it in a body. Repair of a change then proceeds in rounds that match the indexed procedure. In the first, marks travel from the changed premises to all their descendants, and the round ends when no message is in flight, which requires an explicit termination test and not a pause. In the second, each owner unaccepts its marked atoms and counts for each affected rule the body atoms not accepted, using the current values of unmarked atoms. In the third, acceptances are sent to users and counts fall until again no message is in flight. Each message names the body atom it reports, so that a repeated delivery is not counted twice. Because the counts only fall and each atom is accepted once, the order of delivery does not affect the result, and it is the closure that the single machine procedure computes.
+
+Changes are numbered, and a change whose descendants overlap a repair in progress waits or is merged with it from the first round. Queries on marked atoms report that repair is under way. A machine that fails restarts from the marks, which are written before anything is unaccepted. With stratified rules the three rounds run once for each level, and no machine begins a level until all have finished the one below.
+
+\chapter{Persistent Worlds}
+
+\section{A Map of What Is Held}
+
+A store of any size cannot be read as a list. One way to make it explorable is to lay it out in space, so that entities are bodies, closely connected entities form systems, and systems gather into larger regions. A person moving through such a map sees where knowledge is dense, where it is thin, which parts rest on few origins, and which are in dispute. A strategy game of exploring stars offers a familiar grammar for this: places not yet visited are obscured, information ages, and a report describes a place as it was when the report was made. All three are properties the store already has, as unread material, record time, and validity time.
+
+\section{The View and the Store}
+
+The layout is a view. Positions produced by a force-directed algorithm or by projecting learned vectors reflect choices of method, and nearness on screen is not a relation in the store. Moving a body changes nothing that is believed. Every visible property that claims to represent something, such as brightness for the number of independent origins or a colour for disputed status, is defined by a stated function of the store and can be inspected. Decorative properties are labelled as decorative or omitted.
+
+Stability matters for memory. A person learns where things are, and a layout recomputed from scratch after each change destroys that learning. New layouts start from old positions, change them only near what changed, and keep a history, so that a visitor can watch a correction propagate as a disturbance spreading through a region and can return to the map as it stood at an earlier record time.
+
+\section{Layout}
+
+Let $d_{ij}$ be the length of the shortest chain of rules joining entities $i$ and $j$, and $x_i$ the position of entity $i$. A layout that respects both the dependencies and the reader's memory of the previous view minimises
+\begin{equation}
+\sum_{i<j} w_{ij}\bigl(\lVert x_i-x_j\rVert-d_{ij}\bigr)^2\;+\;\sum_i \alpha_i\,\lVert x_i-x_i^{\mathrm{old}}\rVert^2 ,
+\end{equation}
+where the sum in the first term runs over pairs joined by some chain, $w_{ij}\ge0$ falls with $d_{ij}$, and $\alpha_i\ge0$ anchors an entity to its former place. The anchors are weak where a change has reached and strong elsewhere. Minimisation finds a local optimum that depends on its starting point, so the positions are stored with the log and not regenerated. Entities with no chain between them are placed in separate regions, and the space between regions carries no meaning.
+
+Scale is handled by grouping. A region shown from far away is summarised by counts, such as its entities, its disputed atoms, and its unread documents, each computed from the members. A summary that cannot be opened into the members it counts is not shown.
+
+\section{What Is Shown}
+
+\begin{table}[H]
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Visible property & Function of the store \\
+\midrule
+Brightness of a body & Number of independent origins among the premises supporting it \\
+Fog over a place & Share of the documents mentioning it that are unread \\
+Fading of a report & Record time elapsed since its newest origin was examined \\
+Broken link & A premise on it has been withdrawn \\
+Paired colours & The atom is disputed, with one colour for each resolution \\
+Outline without fill & A supposition, or a proposal not yet verified \\
+\bottomrule
+\end{tabularx}
+\caption{Visible properties and what each one reports.}
+\end{table}
+
+Fog and fading are kept distinct from doubt. An old report may be perfectly sound, and a fresh one may be false. Age says when something was last looked at, and only withdrawals, conflicts, and weak origins say that it is doubtful.
+
+\section{Branches}
+
+A branch is the shared state together with a list of further events that only its owner sees: suppositions, trial withdrawals, proposed rules. Its accepted set is computed by the same repair procedures, starting from the shared state, so the cost of a branch is the cost of what it changes. Nothing in a branch enters the shared log. When the shared state moves on, the branch is replayed over the new state, and any of its events whose preconditions now fail is reported to its owner and not silently dropped. Publishing from a branch submits its observations and rules one by one to the same admission as any other contribution. A supposition cannot be published as an observation.
+
+\section{Acting in the World}
+
+Actions in the map are the events of the specification. Visiting a place can trigger the reading of its unread documents. Challenging a link opens its provenance. Offering a new observation creates a record attributed to the player. Proposing a rule submits it to the verifier. A supposition is explored as a branch of the world that does not alter the shared one. Tasks can be posed as expeditions: find the origin of a widely repeated claim, locate the premise whose withdrawal would unsettle the most conclusions, or resolve a dispute by obtaining a record that distinguishes the alternatives.
+
+Play can thereby produce training data of exactly the kind that is scarce, namely judgements about identity, dependence, and correction. It can also produce careless and hostile input. A contribution is a record with a source, never a change of truth, and a thousand accounts repeating it are counted by their origins and shared producers. Rewards attach to what survives checking, such as a located original or a counterexample that the verifier confirms, and not to the volume of submissions.
+
+\section{An Expedition}
+
+A player is asked why a region has grown bright. Opening it shows a claim that a bridge was closed for repairs in a certain year, carried by forty records. Following each record to its origin leads thirty-eight of them to a single news notice. The other two are a council minute and a photograph. The player proposes links declaring the thirty-eight to be derived from the notice, giving the matching wording as grounds. Once the links are added and activated, the brightness falls from forty apparent reports to three origins. The claim is still accepted. What has changed is the account of why, and what would happen if the notice were withdrawn. The player has produced a judgement of dependence with its evidence, which is a training example for the component that proposes such links.
+
+\section{Whether the World Helps}
+
+A spatial view is pleasant to build and may be no use. It is compared with a plain ranked list and search over the same store, on the same tasks, with people assigned to one or the other: finding the origin of a claim, finding the premise on which most depends, and recalling a week later where a dispute was. Time, accuracy, and recall are measured.
+
+\begin{hypothesis}
+A layout anchored across changes lets returning users locate what a correction affected faster and more accurately than a list of the same changes.
+\end{hypothesis}
+
+A map also exposes what a list leaves scattered. A region assembled around one person shows what is known about them and how it was learned. Access to places, and to the documents under them, follows the same permissions as access to the store, and a permission that hides a document hides what would reveal its content from the map, including counts small enough to identify it. A forgetting request removes the body, its traces in summaries, and its stored positions.
+
+\section{Continual Operation}
+
+A persistent system receives material indefinitely. It reads according to demand, repairs as changes arrive, consolidates what has proved stable, retests prepared documents and components whose supports have moved, and rereads when a better reader passes its gates. Its history is not reset between versions of its components. This is the sense of development intended: the system that exists after a year differs from the one that began it through a sequence of recorded acquisitions and corrections, each of which can be examined.
+
+Unbounded accumulation must still end somewhere. Storage, review, and attention are finite, and contracts for consolidation and forgetting decide what is kept. Those decisions are made by people answerable for the system, are logged, and state what can no longer be asked.
+
+\chapter{Verification Programme}
+
+\section{Order and Purpose}
+
+The exact components are tested first, since they serve as the reference for everything learned. Each learned component is then tested against that reference, the assembled system against its requirements, and the comparative hypotheses last. Every test states what would count as failure before it is run. A proposition is established by its proof, and a test of it examines something else: whether the program computes the objects the proof is about and whether the hypotheses of the proof hold of the inputs the program accepts. A passing random test shows that no counterexample occurred among the cases generated, and says nothing about cases the generator cannot produce.
+
+\section{Reference Implementations and Cases}
+
+Each exact operation has a reference written for obviousness and not for speed: closure by repeated application of every rule until nothing changes, supports by trying all subsets of the premises, probabilities by summing over all subsets, resolutions by trying all sets of withdrawals. References are usable only on small stores, and agreement on small stores is what is claimed. The reference and the implementation under test share no code beyond the description of a case.
+
+Cases are generated with stated distributions over the number of atoms, the arity of rules, the density of cycles, the overlap between supports, the number of strata, and the length of the change history. Shapes that random generation rarely produces are constructed directly: two atoms that support only each other, a conclusion with many independent supports, a long chain, a withdrawal that creates a conclusion, and two resolutions that disagree on a query. A failing case is reduced by removing rules, premises, and events while it still fails, and the reduced case is kept permanently. To show that the tests can fail, faults are planted in the implementation, such as omitting the rederivation step or ignoring a negated atom, and each planted fault must be caught.
+
+\section{Exact Components}
+
+\begin{table}[H]
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.24\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{0.27\textwidth}@{}}
+\toprule
+Operation & Comparison & Failure \\
+\midrule
+Closure and repair & Incremental against complete recomputation after every change of a long history, cycles included & Any atom accepted by one and not the other \\
+Early cutoff & Acyclic and temporal repair with the cutoff against repair without it & Any difference in the final state \\
+Defaults & Several orders of evaluation within each stratum, against the reference & A result that depends on order \\
+Supports and locality & Survival predicted from supports, and atoms outside the descendants, against recomputation & A wrong prediction, or a change outside the descendants \\
+Resolutions and status & Enumeration against all sets of withdrawals & A missing or non-minimal resolution, or a wrong status \\
+Probabilities and bounds & Every method against summation over premise subsets & A difference beyond numerical tolerance, or a bound excluding the true value \\
+Rule containment & The test in both directions against evaluation on many sets of facts & Containment asserted and a counterexample found \\
+Revisional classes & Refinement against comparison over all event sequences up to a length exceeding the number of states & Two states merged or separated differently \\
+Transitions and replay & Well-formedness after every event, and the state rebuilt from the log & An ill-formed state, or a replay that differs \\
+\bottomrule
+\end{tabularx}
+\caption{Tests of the exact components.}
+\end{table}
+
+\section{Requirements}
+
+Each requirement is tested by an adversary that tries to break it. Grounding, repetition, and generation depend partly on a learned reader, so their tests are repeated whenever the reader changes. The rule on authority to change premises has a test of its own: ingest documents that instruct the system to discard or distrust other material, and check that the premise set is unaffected.
+
+\begin{table}[H]
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.24\textwidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+Requirement & Adversarial test \\
+\midrule
+Permanence of sources & Compare document and log digests before and after long operation with every transition except forgetting. \\
+Grounding & Sample records and have a checker who sees only the span and the record judge every field. \\
+Support & Build rings of atoms that support one another, with and without one outside premise, and withdraw it. \\
+Determinacy & Permute events that commute and compare accepted sets. \\
+Agreement of repair & Interrupt repairs at every step, restart, and compare with recomputation. \\
+Replay & Rebuild past states on a clean machine from documents, log, and named versions, before and after a forgetting request. \\
+No support from repetition & Upload one document thousands of times in altered encodings and watch support and probability. \\
+No support from generation & Feed the system its own answers, quoted and paraphrased, and check what they support. \\
+Isolation of supposition & Run long hypothetical chains and compare the premise set before and after. \\
+Declared approximation & Force each approximate path and check that the answer is marked. \\
+Complete removal & Plant a distinctive datum, train on it, forget it, and search every derived artifact and component. \\
+\bottomrule
+\end{tabularx}
+\caption{Tests of the requirements.}
+\end{table}
+
+Two of these have limits that the report states. Altered copies that are neither declared nor detected will count as independent sources and so defeat the requirement on repetition; the test measures how much alteration suffices. A search of parameters can show that the influence of a datum is present but cannot certify that it is absent, so complete removal of a trained influence rests on the recorded training sets and on retraining.
+
+\section{Learned Components}
+
+\begin{table}[H]
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{0.18\textwidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{0.30\textwidth}@{}}
+\toprule
+Component & Evaluated on & Trivial baseline \\
+\midrule
+Reader & Withheld constructions, languages, and alphabets; omissions, inventions, and abstention & The empty reading \\
+Policy & Problems deeper than any in training & A random applicable rule \\
+Router & Exact affected sets, under several budgets & The most recently changed atoms \\
+Generator & Reading its output back, and human judgement & Fixed templates \\
+Consolidated component & Its contract, by group & The parent component \\
+\bottomrule
+\end{tabularx}
+\caption{Tests of the learned components.}
+\end{table}
+
+Each component also has a strong conventional competitor, chosen and tuned with the same effort as the component itself. Each is evaluated again after a deliberate change to the data on which it depends, since behaviour after change is the subject of the whole design.
+
+\section{Decisive Comparisons}
+
+A conventional transformer and the structured system receive the same histories, the same total parameters, and measured budgets of computation, and are asked questions after corrections of kinds withheld from training. The transformer receives the whole history as text where it fits and by retrieval where it does not. The structured system pays for its reading.
+
+The generators, budgets, measures, number of seeds, and the margin that would count as an advantage are fixed before the comparison is run. Both systems face the same queries, and differences are reported for each seed, since a mean over a few seeds can be carried by one of them. If all of five seeds favour the system named in advance, an outcome with one chance in thirty-two under a fair coin, the direction is some evidence and the size remains poorly known. Unanimity for either system, if either would have been reported as a finding, has one chance in sixteen. The paired differences and the computation actually spent are published for every seed, with intervals where the number of seeds makes them informative. The design is supported if the structured system has lower residual and collateral error at comparable computation and the advantage grows with depth or with the length of history. It is not supported if the advantage disappears when reading is included, or appears only for correction patterns seen in training. Either outcome is published with the generator and configurations needed to repeat it.
+
+\chapter{A First Reader}\label{ch:firstreader}
+
+\section{Question and Setting}
+
+The exact store assumes that sentences have already been turned into records. The first learned component is therefore a reader, and the first thing to ask of it is whether what it learns from some ways of saying a thing carries over to others. The experiments here use the two generated domains. In ordering worlds, reports state that one event came before another, some reports are copied or withdrawn, and queries ask whether one event preceded a second. In persistence worlds, objects move between rooms, reports arrive late, wrong reports are withdrawn and replaced, and queries ask where an object was at a given time. In both, the correct answer is computed by the exact procedures from the structured events, and a reader is judged by what happens when its records are put in the place of those events.
+
+The reader is deliberately plainer than the one specified in Chapter~\ref{ch:reading}. It labels each character of a sentence as belonging to the report number, to one of two named things, to a time, to the report number that a query looks back to, or to none of these, and it classifies the sentence as a report, a copy, a withdrawal, or a question. A character embedding of width 32 feeds a two-layer bidirectional recurrent network with 48 units in each direction, 70,730 parameters in all, started from random weights. It has no decoder, and it records no attribution, modality, or scope. Because it copies spans instead of choosing from a vocabulary, it can return a name it has never seen. Training runs for 1500 steps of 128 generated sentences under Adam with a learning rate of $4\times10^{-3}$ on a cosine schedule. Names in training are invented words.
+
+A sentence counts as read exactly only if its kind and every field are right. A history is scored by the fraction of its queries answered correctly when the exact store holds what the reader produced, over 40 histories from seeds not used in development. The same histories read by a program that knows every sentence form give the ceiling, which is every answer correct. A reader that extracts no records gives the floor, which is well above zero because unknown or undetermined is often the right answer.
+
+\section{Two Forms of Each Kind}
+
+The first reader saw two forms of report in each domain, ``$x$ came before $y$'' and ``$y$ came after $x$'' for ordering, and two sentences with the object named ahead of the room for persistence. One further form of each was withheld: ``Before $y$ there was $x$'' and ``The $r$ received the $o$ at $t$''. Training took 155 seconds on an RTX 5060, with a peak of 163 megabytes of graphics memory.
+
+\begin{table}[H]
+\small
+\begin{tabularx}{\textwidth}{@{}Xccc@{}}
+\toprule
+Wording & Sentences read exactly & Ordering answers & Persistence answers \\
+\midrule
+Forms seen in training & 100.0 & 100.0 & 100.0 \\
+Withheld forms & 38.7 & 41.9 & 29.4 \\
+No records extracted & none & 41.9 & 29.4 \\
+\bottomrule
+\end{tabularx}
+\caption{A reader trained on two forms of each kind of report, in percent.}
+\end{table}
+
+On familiar wording the reader was exact, including on real names of objects and rooms that training never used. On withheld wording the figure of 38.7 per cent comes entirely from questions and withdrawals, whose forms did not change. In a run of the same configuration on a processor, which gave the same accuracies, not one of the 1,226 reports and copies in withheld forms was read exactly. The answer scores agree: they equal those of a reader that extracts nothing. Confidence did not give adequate warning. The reader assigned at least 0.99 to 40.5 per cent of the sentences in the withheld condition and was wrong on 4.6 per cent of those, and its Brier score \cite{brier1950} there was 0.34.
+
+The individual errors show what had been learned. In ``The porch received the lamp at 214'' the reader found the room and the time and lost the object. In ``Before Mira there was Tolan'' it took ``Mi'' for a name. It had learned where the fields tend to sit in two sentence shapes, and nothing that survived a third.
+
+\section{How Many Forms}
+
+The natural remedy is more variety. Report forms were written in three groups for each domain. The first is a pool available for training, with 26 ordering forms and 25 persistence forms. The second, of eight forms, rearranges words that occur in the pool into sentences that do not occur there. The third, of six, turns on a word the pool never uses, such as ``antedated'' or ``welcomed''. A fresh reader was trained on 2, 4, 8, 16, or 25 pool forms of each domain, with the smaller sets contained in the larger and the two orders of mention balanced. Each size was run with three seeds, which change both the forms drawn and the initial weights. Sentence scores count reports only, on 2000 fresh sentences for each group. The fifteen runs were made on an RTX 5060, and the figures below come from them. The same runs were also made on a processor. There the means for rearranged forms at twenty-five forms were 67 and 96 per cent, within one point of those below, while the means for new words, 43 and 57, differed by as much as fourteen.
+
+\begin{table}[H]
+\small
+\begin{tabularx}{\textwidth}{@{}c*{4}{>{\centering\arraybackslash}X}@{}}
+\toprule
+& \multicolumn{2}{c}{Ordering} & \multicolumn{2}{c}{Persistence} \\
+Forms & rearranged & new words & rearranged & new words \\
+\midrule
+2 & 5 (2--7) & 13 (0--38) & 0 (0--1) & 12 (4--17) \\
+4 & 2 (0--6) & 17 (0--48) & 26 (15--42) & 23 (20--25) \\
+8 & 7 (1--12) & 23 (14--29) & 36 (25--45) & 31 (20--41) \\
+16 & 41 (14--62) & 47 (44--49) & 74 (62--87) & 30 (8--50) \\
+25 & 66 (48--77) & 39 (29--48) & 96 (87--100) & 43 (31--51) \\
+\bottomrule
+\end{tabularx}
+\caption{Reports in unseen forms read exactly, in percent: mean over three seeds, with the lowest and highest. Reports in the training forms were read exactly in every run.}
+\end{table}
+
+\begin{table}[H]
+\small
+\begin{tabularx}{\textwidth}{@{}c*{4}{>{\centering\arraybackslash}X}@{}}
+\toprule
+& \multicolumn{2}{c}{Ordering} & \multicolumn{2}{c}{Persistence} \\
+Forms & rearranged & new words & rearranged & new words \\
+\midrule
+2 & 43 (42--44) & 43 (38--54) & 30 (29--32) & 40 (32--48) \\
+4 & 43 (42--45) & 44 (38--57) & 51 (38--62) & 46 (41--54) \\
+8 & 45 (42--47) & 46 (43--48) & 55 (48--68) & 50 (44--55) \\
+16 & 58 (47--68) & 57 (56--59) & 83 (74--94) & 51 (35--62) \\
+25 & 73 (62--80) & 54 (51--58) & 98 (93--100) & 61 (52--69) \\
+\midrule
+Nothing read & 42 & 38 & 29 & 32 \\
+\bottomrule
+\end{tabularx}
+\caption{Queries answered correctly from reports in unseen forms, in percent, with the score of a reader that extracts no records.}
+\end{table}
+
+For rearrangements, variety works. Persistence reports rose from none read exactly at two forms to 96 per cent at twenty-five, and ordering reports from 5 per cent to 66. The second figure is the more informative, since it shows that the same reader, the same amount of training, and the same number of training forms leave a third of rearranged ordering reports misread. In ordering, which of two names is earlier depends entirely on a few connecting words and on where they stand, whereas a persistence sentence marks its room and object with prepositions and verbs that recur across many forms. That is a plausible reason for the difference and has not been tested.
+
+New words are another matter. In each group of new-word forms, half name the arguments in one order and half in the other, so a reader with a fixed habit about order can read up to half of them correctly without knowing the decisive word. The means at twenty-five forms, 39 and 43 per cent, do not exceed that level, and single runs ranged from 29 to 51. No amount of rearrangement in the pool tells a reader trained from random weights what an unfamiliar verb asserts. That knowledge has to come from somewhere: from more text, from a definition supplied as a premise, or from a person.
+
+The answer scores are less forgiving than the sentence scores. A query depends on several reports, and one misread report can change its answer. At twenty-five forms ordering answers from rearranged wording reached 73 per cent against a floor of 42, and persistence answers 98 against 29.
+
+\section{What the Results Support}
+
+The exact store did what it was given to do: with correct records every query was answered, and every loss above came from reading. Reading errors that erase the advantage of exact inference are one way the explicit organisation could fail, and at this scale they are large for wording outside the training forms. The results do not compare the structured system with a transformer, do not test the hypothesis that training on corrections changes what is learned, and say nothing about natural text. Three seeds give a rough idea of the spread and no more. The forms were written by hand, so the pool and the withheld groups share the habits of one author of sentences. The network and the number of steps were held fixed, so the experiments do not separate a shortage of variety from a shortage of capacity or of training. The programs \texttt{reader.py} and \texttt{study.py}, with the sentence forms in \texttt{wording.py}, reproduce the figures from their seeds, up to the differences that arise between processors.
+
+\chapter{Open Problems}
+
+\section{Meaning That Resists Records}
+
+Much of what language conveys is not a proposition with arguments and an interval: tone, emphasis, irony, a manner of seeing. The schema can attribute an ironic sentence to its speaker and can hardly say what the irony conveys. Such material remains in documentary memory and in the parameters, where it can be used and cannot be repaired. How large this remainder is, in the text people actually care about, will determine how far the design reaches.
+
+\section{Identity of Entities and Concepts}
+
+Every support relies on identifications, that two mentions name one thing and two uses of a word one concept. Recording identifications as withdrawable premises handles individual cases. It does not handle gradual change in what a term means, or the splitting of a concept when a field discovers that it had been two. Such a split is a correction to the vocabulary in which all other records are written, and its descendants may include nearly everything.
+
+\section{Rules That Are Only Usually True}
+
+Stratified defaults require the exceptions to be named and ordered. Ordinary generalisations have exceptions nobody has listed and priorities nobody has stated. Probabilities attached to rules summarise the frequency of failure and discard its reasons. A satisfactory account would let a learner treat a generalisation as reliable within a domain, notice that the domain has been left, and repair only what depended on leaving it.
+
+\section{Trust}
+
+The store can say what follows if certain sources are believed. It cannot say whom to believe. Reliability estimated from agreement among sources presupposes their independence, and independence is often the thing in doubt. Some contact with outcomes that no source controls, such as a measurement repeated or a prediction that comes due, is needed to anchor the estimates, and in many subjects such contact is rare.
+
+\section{Choosing the Vocabulary}
+
+A schema fixes in advance which predicates, modalities, and relations can be recorded. Too small an inventory forces distinct statements into one form, and the store then repairs with precision something that was never said. Too large an inventory scatters one relation across many predicates, so that rules fail to apply and supports that should reinforce one another never meet. Letting the learner invent predicates moves the problem without removing it, since each invention must be named, connected to the old ones, and retired when it proves mistaken. No criterion given here says when a new predicate is warranted beyond the comparison of description length and repair cost, and both can be measured only after the choice has been lived with.
+
+\section{Knowing How}
+
+Much competence is not held as propositions at all: how to phrase a delicate refusal, which line of attack suits a problem, what a well made argument feels like. Such skills can be trained and tested, and a component holding them can be replaced, but a single lesson inside one cannot be withdrawn by following a support. If a skill was learned partly from a source later found to be fraudulent, the available remedies are retraining without it and measuring what changed. Whether skills can be factored into parts with separate provenance, without losing what makes them skills, is unknown.
+
+\section{Hostile Scale}
+
+Counting by origins defeats a thousand copies of one claim only when the copying is detected or declared. A producer able to generate many varied texts, with different wording, dates, and apparent authors, presents what looks like independent testimony. Dependence hypotheses can record suspicions, and shared producers can be linked, but the evidence for such links is itself open to manufacture. Admission by the standing of sources resists the flood at the price of excluding the obscure witness who is right. The design makes this trade visible and does not settle it.
+
+\section{Whether Anticipation Can Be Learned}
+
+The most ambitious hypothesis is that training amid correction shapes representations so that unforeseen corrections are cheaper to make. Within the explicit store the shape of dependency is given by the rules and leaves the learner little to anticipate. The room for anticipation lies in what the learner chooses: which identifications to commit to, which predicates to invent, what to consolidate, and how finely to guard. Measuring whether those choices improve with experience of revision is the experiment on which the word paradigm depends.
+
+\chapter{Future Work}\label{ch:future}
+
+\section{Capacity, Training, and Variety}
+
+The first step is to find out why ordering lags. The study should be repeated at twenty-five forms with wider and deeper readers and with longer training, one change at a time, and with enough seeds to compare them in pairs. If rearranged ordering reports are then read as well as persistence reports, the limit was capacity or training. If they are not, variety is the next suspect, and the pool should be produced by a small grammar that combines verbs, connectives, clause orders, and framings, so that the number of forms can be raised into the hundreds and particular combinations can be withheld by construction \cite{lake2018}. Errors should be tabulated by construction, to learn which arrangements fail and whether the failure is one of direction, of span, or of kind.
+
+\section{Unfamiliar Words}
+
+A reader that meets an unknown verb should abstain. The present confidence score is not fit for that purpose, and the alternatives to compare are calibration on withheld forms, disagreement among several readers, and a test of whether every word outside the named spans has occurred in training. Each is judged by the errors it admits at a given rate of refusal. A second route is to supply meaning. A declaration that one expression antedates in the same sense that another precedes can be recorded as a premise, applied by the reader, and withdrawn if it proves mistaken. A third is to train the encoder first on unlabelled text in which the new words appear, and to measure how many labelled examples each word then needs. The last two can be compared directly, since both aim to make one new verb readable at least cost.
+
+\section{The Specified Reader}
+
+The character labeller should then give way to the reader of Chapter~\ref{ch:reading}, which emits records with attribution, modality, polarity, scope, and coreference, and cites a span for each field. The generator needs passages that exercise these, including pronouns, negation, reported speech, and sentences holding more than one claim, with queries whose answers differ only in the field at stake. Faults planted in records, and their tracing to a span and a reader version, can then be tested on a learned component rather than a perfect one.
+
+\section{Corrections and Learning}
+
+The hypothesis that training amid correction matters requires a learner whose reading is good enough that its failures at revision can be told apart from its failures at reading. It can be approached first with symbolic input, which removes reading altogether: a small transformer and a shared-weight recurrent model receive the revising history and the separate restatement, matched by worlds and by symbols, and are asked about kinds of correction withheld from training. The accumulating histories provide the second control. The restatement for persistence worlds remains to be written, and queries repeated after a correction need separate reporting of the shortcut scores.
+
+\section{Later Components}
+
+A learned choice of operations, field routing, learned compression, and consolidation follow in the order of construction already set out, each against the exact implementation as reference. Before any of them, the generators need defaults, delayed effects, and interventions, and the reference programs need modality and intervals in propositions and queries about past record time. The decisive comparison with a conventional transformer comes last, with the cost of reading included and with generators, budgets, seeds, and the margin of advantage fixed in advance.
+
+\backmatter
+\begin{thebibliography}{99}
+\bibitem{alchourron1985} C. E. Alchourr{\'o}n, P. G{\"a}rdenfors, and D. Makinson, ``On the Logic of Theory Change: Partial Meet Contraction and Revision Functions,'' \emph{Journal of Symbolic Logic} 50(2), 510--530, 1985.
+\bibitem{apt1988} K. R. Apt, H. A. Blair, and A. Walker, ``Towards a Theory of Declarative Knowledge,'' in \emph{Foundations of Deductive Databases and Logic Programming}, Morgan Kaufmann, 89--148, 1988.
+\bibitem{bai2019} S. Bai, J. Z. Kolter, and V. Koltun, ``Deep Equilibrium Models,'' \emph{Advances in Neural Information Processing Systems}, 690--701, 2019.
+\bibitem{bourtoule2021} L. Bourtoule et al., ``Machine Unlearning,'' \emph{IEEE Symposium on Security and Privacy}, 141--159, 2021.
+\bibitem{brier1950} G. W. Brier, ``Verification of Forecasts Expressed in Terms of Probability,'' \emph{Monthly Weather Review} 78(1), 1--3, 1950.
+\bibitem{broder1997} A. Z. Broder, ``On the Resemblance and Containment of Documents,'' \emph{Compression and Complexity of Sequences}, 21--29, 1997.
+\bibitem{buneman2001} P. Buneman, S. Khanna, and W.-C. Tan, ``Why and Where: A Characterization of Data Provenance,'' \emph{International Conference on Database Theory}, 316--330, 2001.
+\bibitem{cao2015} Y. Cao and J. Yang, ``Towards Making Systems Forget with Machine Unlearning,'' \emph{IEEE Symposium on Security and Privacy}, 463--480, 2015.
+\bibitem{chandra1977} A. K. Chandra and P. M. Merlin, ``Optimal Implementation of Conjunctive Queries in Relational Data Bases,'' \emph{ACM Symposium on Theory of Computing}, 77--90, 1977.
+\bibitem{dehghani2019} M. Dehghani, S. Gouws, O. Vinyals, J. Uszkoreit, and {\L}. Kaiser, ``Universal Transformers,'' \emph{International Conference on Learning Representations}, 2019.
+\bibitem{dekleer1986} J. de Kleer, ``An Assumption-Based TMS,'' \emph{Artificial Intelligence} 28(2), 127--162, 1986.
+\bibitem{dowling1984} W. F. Dowling and J. H. Gallier, ``Linear-Time Algorithms for Testing the Satisfiability of Propositional Horn Formulae,'' \emph{Journal of Logic Programming} 1(3), 267--284, 1984.
+\bibitem{doyle1979} J. Doyle, ``A Truth Maintenance System,'' \emph{Artificial Intelligence} 12(3), 231--272, 1979.
+\bibitem{evans2018} R. Evans and E. Grefenstette, ``Learning Explanatory Rules from Noisy Data,'' \emph{Journal of Artificial Intelligence Research} 61, 1--64, 2018.
+\bibitem{gelfond1988} M. Gelfond and V. Lifschitz, ``The Stable Model Semantics for Logic Programming,'' \emph{International Conference on Logic Programming}, 1070--1080, 1988.
+\bibitem{gneiting2007} T. Gneiting and A. E. Raftery, ``Strictly Proper Scoring Rules, Prediction, and Estimation,'' \emph{Journal of the American Statistical Association} 102(477), 359--378, 2007.
+\bibitem{graves2016act} A. Graves, ``Adaptive Computation Time for Recurrent Neural Networks,'' arXiv:1603.08983, 2016.
+\bibitem{graves2016memory} A. Graves et al., ``Hybrid Computing Using a Neural Network with Dynamic External Memory,'' \emph{Nature} 538, 471--476, 2016.
+\bibitem{green2007} T. J. Green, G. Karvounarakis, and V. Tannen, ``Provenance Semirings,'' \emph{ACM Symposium on Principles of Database Systems}, 31--40, 2007.
+\bibitem{gupta1993} A. Gupta, I. S. Mumick, and V. S. Subrahmanian, ``Maintaining Views Incrementally,'' \emph{ACM SIGMOD International Conference on Management of Data}, 157--166, 1993.
+\bibitem{kirkpatrick2017} J. Kirkpatrick et al., ``Overcoming Catastrophic Forgetting in Neural Networks,'' \emph{Proceedings of the National Academy of Sciences} 114(13), 3521--3526, 2017.
+\bibitem{kowalski1986} R. Kowalski and M. Sergot, ``A Logic-Based Calculus of Events,'' \emph{New Generation Computing} 4(1), 67--95, 1986.
+\bibitem{lake2018} B. M. Lake and M. Baroni, ``Generalization without Systematicity: On the Compositional Skills of Sequence-to-Sequence Recurrent Networks,'' \emph{International Conference on Machine Learning}, 2873--2882, 2018.
+\bibitem{lewis2020} P. Lewis et al., ``Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks,'' \emph{Advances in Neural Information Processing Systems}, 2020.
+\bibitem{liang2011} P. Liang, M. I. Jordan, and D. Klein, ``Learning Dependency-Based Compositional Semantics,'' \emph{Annual Meeting of the Association for Computational Linguistics}, 590--599, 2011.
+\bibitem{maas1958} P. Maas, \emph{Textual Criticism}, trans. B. Flower, Clarendon Press, 1958.
+\bibitem{manhaeve2018} R. Manhaeve, S. Duman{\v{c}}i{\'c}, A. Kimmig, T. Demeester, and L. De Raedt, ``DeepProbLog: Neural Probabilistic Logic Programming,'' \emph{Advances in Neural Information Processing Systems}, 2018.
+\bibitem{mccloskey1989} M. McCloskey and N. J. Cohen, ``Catastrophic Interference in Connectionist Networks: The Sequential Learning Problem,'' \emph{Psychology of Learning and Motivation} 24, 109--165, 1989.
+\bibitem{meng2022} K. Meng, D. Bau, A. Andonian, and Y. Belinkov, ``Locating and Editing Factual Associations in GPT,'' \emph{Advances in Neural Information Processing Systems}, 2022.
+\bibitem{moore1956} E. F. Moore, ``Gedanken-Experiments on Sequential Machines,'' in C. E. Shannon and J. McCarthy, eds., \emph{Automata Studies}, Princeton University Press, 129--153, 1956.
+\bibitem{muggleton1991} S. Muggleton, ``Inductive Logic Programming,'' \emph{New Generation Computing} 8(4), 295--318, 1991.
+\bibitem{nerode1958} A. Nerode, ``Linear Automaton Transformations,'' \emph{Proceedings of the American Mathematical Society} 9(4), 541--544, 1958.
+\bibitem{newman1942} M. H. A. Newman, ``On Theories with a Combinatorial Definition of `Equivalence','' \emph{Annals of Mathematics} 43(2), 223--243, 1942.
+\bibitem{pearl2009} J. Pearl, \emph{Causality: Models, Reasoning, and Inference}, 2nd ed., Cambridge University Press, 2009.
+\bibitem{reiter1980} R. Reiter, ``A Logic for Default Reasoning,'' \emph{Artificial Intelligence} 13(1--2), 81--132, 1980.
+\bibitem{reiter1987} R. Reiter, ``A Theory of Diagnosis from First Principles,'' \emph{Artificial Intelligence} 32(1), 57--95, 1987.
+\bibitem{rissanen1978} J. Rissanen, ``Modeling by Shortest Data Description,'' \emph{Automatica} 14(5), 465--471, 1978.
+\bibitem{rocktaschel2017} T. Rockt{\"a}schel and S. Riedel, ``End-to-End Differentiable Proving,'' \emph{Advances in Neural Information Processing Systems}, 3788--3800, 2017.
+\bibitem{sagiv1987} Y. Sagiv, ``Optimizing Datalog Programs,'' \emph{ACM Symposium on Principles of Database Systems}, 349--362, 1987.
+\bibitem{sato1995} T. Sato, ``A Statistical Learning Method for Logic Programs with Distribution Semantics,'' \emph{International Conference on Logic Programming}, 715--729, 1995.
+\bibitem{shmueli1993} O. Shmueli, ``Equivalence of DATALOG Queries Is Undecidable,'' \emph{Journal of Logic Programming} 15(3), 231--241, 1993.
+\bibitem{snodgrass1985} R. Snodgrass and I. Ahn, ``A Taxonomy of Time in Databases,'' \emph{ACM SIGMOD International Conference on Management of Data}, 236--246, 1985.
+\bibitem{valiant1979} L. G. Valiant, ``The Complexity of Enumeration and Reliability Problems,'' \emph{SIAM Journal on Computing} 8(3), 410--421, 1979.
+\bibitem{vaswani2017} A. Vaswani et al., ``Attention Is All You Need,'' \emph{Advances in Neural Information Processing Systems}, 2017.
+\bibitem{zettlemoyer2005} L. S. Zettlemoyer and M. Collins, ``Learning to Map Sentences to Logical Form: Structured Classification with Probabilistic Categorial Grammars,'' \emph{Conference on Uncertainty in Artificial Intelligence}, 658--666, 2005.
+\end{thebibliography}
+\end{document}
+
